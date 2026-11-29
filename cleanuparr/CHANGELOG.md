@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.3](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.2...cleanuparr-v1.4.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* update ghcr.io/cleanuparr/cleanuparr docker tag to v2.11.3 ([#1196](https://github.com/kanso-labs/home-assistant-applications/issues/1196)) ([b517cae](https://github.com/kanso-labs/home-assistant-applications/commit/b517cae996ee9c01fb8c1c50e821329b46337b08))
+
+
+### Upstream changes
+
+* **v2.11.3:** [Fix qBittorrent contract tests downloads permission error by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/918) ([b517cae](https://github.com/kanso-labs/home-assistant-applications/commit/b517cae996ee9c01fb8c1c50e821329b46337b08))
+* **v2.11.3:** [Fix Transmission float limits by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/917) ([b517cae](https://github.com/kanso-labs/home-assistant-applications/commit/b517cae996ee9c01fb8c1c50e821329b46337b08))
+
 ## [1.4.2](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.1...cleanuparr-v1.4.2) (2026-11-25)
 
 

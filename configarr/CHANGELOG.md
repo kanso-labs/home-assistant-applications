@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.7.0...configarr-v1.8.0) (2026-11-29)
+
+
+### Features
+
+* update dependency raydak-labs/configarr to v1.41.1 ([#1194](https://github.com/kanso-labs/home-assistant-applications/issues/1194)) ([fe6a5db](https://github.com/kanso-labs/home-assistant-applications/commit/fe6a5db8f3c64da0bfb340541c49d179bf9629a7))
+
+
+### Upstream changes
+
+* **v1.41.0:** [**sonarr-v5:** support TRaSH quality_definition presets per quality profile](https://github.com/raydak-labs/configarr/issues/642) ([fe6a5db](https://github.com/kanso-labs/home-assistant-applications/commit/fe6a5db8f3c64da0bfb340541c49d179bf9629a7))
+* **v1.41.1:** [**quality-profiles:** extract custom format score resolution](https://github.com/raydak-labs/configarr/commit/fae19fcabf82784ab7e7364b435dcb525431544c) ([fe6a5db](https://github.com/kanso-labs/home-assistant-applications/commit/fe6a5db8f3c64da0bfb340541c49d179bf9629a7))
+* **v1.41.1:** [**quality-profiles:** only warn on TRaSH conflicts with non-zero scores](https://github.com/raydak-labs/configarr/commit/a4c72e4c37c2bf8c9082ea5aacf71a64464b94c1) ([fe6a5db](https://github.com/kanso-labs/home-assistant-applications/commit/fe6a5db8f3c64da0bfb340541c49d179bf9629a7))
+
 ## [1.7.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.6.4...configarr-v1.7.0) (2026-11-26)
 
 
