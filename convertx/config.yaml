@@ -35,4 +35,4 @@ schema:
   max_convert_process: int(1,)?
 slug: convertx
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/convertx'
-version: '0.1.0' # x-release-please-version
+version: '0.2.0' # x-release-please-version
