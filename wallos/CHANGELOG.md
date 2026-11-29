@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v1.1.0...wallos-v1.2.0) (2026-11-29)
+
+
+### Features
+
+* update bellamy/wallos docker tag to v5.13.0 ([#1199](https://github.com/kanso-labs/home-assistant-applications/issues/1199)) ([ef207c0](https://github.com/kanso-labs/home-assistant-applications/commit/ef207c09fff3b72a01df169eaef64344adaabbfd))
+
+
+### Upstream changes
+
+* **v5.13.0:** [**i18n:** add Hindi (hi) translation](https://github.com/ellite/Wallos/issues/1335) ([ef207c0](https://github.com/kanso-labs/home-assistant-applications/commit/ef207c09fff3b72a01df169eaef64344adaabbfd))
+
 ## [1.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v1.0.0...wallos-v1.1.0) (2026-11-29)
 
 

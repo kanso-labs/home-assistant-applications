@@ -6,7 +6,7 @@
   "byparr": "2.1.1",
   "cleanuparr": "1.4.3",
   "configarr": "1.8.0",
-  "convertx": "0.1.0",
+  "convertx": "0.2.0",
   "flaresolverr": "2.1.2",
   "flight-finder": "1.1.6",
   "grimmory": "1.1.6",
@@ -33,5 +33,5 @@
   "tdarr": "1.0.0",
   "traefik": "1.1.1",
   "unpackerr": "2.1.5",
-  "wallos": "1.1.0"
+  "wallos": "1.2.0"
 }
