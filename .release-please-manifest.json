@@ -4,8 +4,8 @@
   "bazarr": "1.2.8",
   "bazarr-plus": "1.1.6",
   "byparr": "2.1.1",
-  "cleanuparr": "1.4.2",
-  "configarr": "1.7.0",
+  "cleanuparr": "1.4.3",
+  "configarr": "1.8.0",
   "flaresolverr": "2.1.2",
   "flight-finder": "1.1.6",
   "grimmory": "1.1.6",
@@ -32,5 +32,5 @@
   "tdarr": "1.0.0",
   "traefik": "1.1.1",
   "unpackerr": "2.1.5",
-  "wallos": "1.0.0"
+  "wallos": "1.1.0"
 }

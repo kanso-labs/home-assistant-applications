@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v1.0.0...wallos-v1.1.0) (2026-11-29)
+
+
+### Features
+
+* update bellamy/wallos docker tag to v5.12.0 ([#1197](https://github.com/kanso-labs/home-assistant-applications/issues/1197)) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+
+
+### Upstream changes
+
+* **v5.12.0:** [accept one-time purchases when creating and editing through the API](https://github.com/ellite/Wallos/issues/1326) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [allow slow local AI recommendations to finish](https://github.com/ellite/Wallos/commit/15d97705e5dd8703566b87eb00bf1dbcf78baf96) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [exclude extension and cross-origin requests from service worker caching](https://github.com/ellite/Wallos/issues/1322) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [handle local password recovery for OIDC-created accounts](https://github.com/ellite/Wallos/commit/cde0ce367e72c2418d5aba081eded8ae6c964d47) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [honor disabled SMTP encryption in every email job](https://github.com/ellite/Wallos/issues/956) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [make migrations atomic and finish schema setup before serving requests](https://github.com/ellite/Wallos/issues/921) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [prevent currency provider notes from collapsing on mobile](https://github.com/ellite/Wallos/commit/cde0ce367e72c2418d5aba081eded8ae6c964d47) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [release session locks during remote logo searches](https://github.com/ellite/Wallos/issues/1096) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [require patched NGINX in container builds](https://github.com/ellite/Wallos/issues/1320) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [restore scheduled notification jobs at startup](https://github.com/ellite/Wallos/issues/958) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [scale price distribution bins to subscription amounts](https://github.com/ellite/Wallos/issues/1242) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [support multiple saved AI providers with an active provider selector](https://github.com/ellite/Wallos/commit/cde0ce367e72c2418d5aba081eded8ae6c964d47) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [support outbound proxies for currency providers and logo catalogues](https://github.com/ellite/Wallos/issues/1327) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+* **v5.12.0:** [support paid actions on dashboard and calendar popups](https://github.com/ellite/Wallos/issues/1310) ([1d7f348](https://github.com/kanso-labs/home-assistant-applications/commit/1d7f348a6ebc5e72bbaf0d413e83dd05fdacb3e3))
+
 ## [1.0.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v0.7.3...wallos-v1.0.0) (2026-11-26)
 
 
