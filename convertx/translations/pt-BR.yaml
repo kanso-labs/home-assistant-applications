@@ -1,0 +1,28 @@
+configuration:
+  account_registration:
+    description: >-
+      Permite que qualquer pessoa que alcance o ConvertX crie uma conta. A
+      primeira conta é sempre criada, seja qual for esta opção; deixe-a
+      desligada se essa conta for a única que você quer.
+    name: Cadastro de contas
+  allow_unauthenticated:
+    description: >-
+      Permite que qualquer pessoa que alcance o ConvertX converta arquivos sem
+      entrar. O ingress continua atrás do login do Home Assistant, mas a porta
+      3000 não, então deixe desligado a menos que só pessoas de confiança
+      alcancem essa porta.
+    name: Usar sem entrar
+  auto_delete_every_n_hours:
+    description: >-
+      Apaga envios e arquivos convertidos com mais desse número de horas,
+      verificando a cada esse número de horas. 0 os mantém até serem apagados à
+      mão.
+    name: Apagar arquivos depois de (horas)
+  max_convert_process:
+    description: >-
+      O máximo de conversões que o ConvertX roda ao mesmo tempo. Sem valor é sem
+      limite; um número baixo evita que um lote grande ocupe todos os núcleos de
+      uma máquina pequena.
+    name: Conversões simultâneas
+network:
+  3000/tcp: A porta em que a interface web do ConvertX escuta.

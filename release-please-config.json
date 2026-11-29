@@ -125,6 +125,15 @@
         }
       ]
     },
+    "convertx": {
+      "component": "convertx",
+      "extra-files": [
+        {
+          "path": "config.yaml",
+          "type": "generic"
+        }
+      ]
+    },
     "flaresolverr": {
       "component": "flaresolverr",
       "extra-files": [

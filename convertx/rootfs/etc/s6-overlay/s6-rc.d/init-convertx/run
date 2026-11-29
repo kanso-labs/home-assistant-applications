@@ -1,0 +1,46 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: ConvertX
+# Prepares /data, the session signing key and the path ConvertX is served under
+# ==============================================================================
+readonly run_dir='/run/convertx'
+
+# ConvertX's working directory links data/ to /data; see the Dockerfile. It
+# runs as the convertx user the image creates, so that user is handed whatever
+# in /data it does not own, as upstream's entrypoint does. Supervisor creates
+# /data owned by root.
+mkdir -p /data
+find /data \( ! -user convertx -o ! -group convertx \) \
+  -exec chown -h convertx:convertx '{}' +
+
+# ConvertX signs its sessions with JWT_SECRET, and without one makes up a new
+# key at every start, which signs everyone out on every restart and update. One
+# is made once, here, and kept in /data, readable by root alone: the run script
+# reads it before dropping to the convertx user.
+if ! bashio::fs.file_exists /data/jwt_secret; then
+  bashio::log.info 'Generating the key ConvertX signs sessions with'
+  (umask 077 && head -c 48 /dev/urandom | base64 -w 0 > /data/jwt_secret)
+fi
+chown root:root /data/jwt_secret
+chmod 600 /data/jwt_secret
+
+# ConvertX writes every address into its pages, redirects and scripts in full,
+# from the root, so it cannot follow a path a proxy strips the way ingress
+# does. It serves under the path ingress has instead, and nginx puts that path
+# back on each request ingress sends it; see nginx.conf. Supervisor keeps that
+# path for as long as the application is installed.
+mkdir -p "${run_dir}"
+webroot="$(bashio::app.ingress_entry)"
+if bashio::var.has_value "${webroot}"; then
+  bashio::log.info "Serving ConvertX under ${webroot}"
+fi
+
+# Read by the run script, which hands it to ConvertX as WEBROOT, and by the
+# Dockerfile's health check. Without ingress it is empty, and ConvertX serves at
+# the root.
+printf '%s' "${webroot}" > "${run_dir}/webroot"
+
+# nginx.conf includes this, and has no other way to learn the path.
+printf "map \$host \$convertx_webroot {\n    default '%s';\n}\n" "${webroot}" \
+  > "${run_dir}/nginx-webroot.conf"

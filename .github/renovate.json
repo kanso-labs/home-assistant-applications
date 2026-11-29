@@ -139,6 +139,7 @@
         "avahi",
         "bellamy/wallos",
         "ghcr.io/affromero/flight-finder",
+        "ghcr.io/c4illin/convertx",
         "ghcr.io/cleanuparr/cleanuparr",
         "ghcr.io/dictionarry-hub/profilarr",
         "ghcr.io/doezer/questarr",

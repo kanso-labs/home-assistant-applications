@@ -1,0 +1,38 @@
+arch:
+  - aarch64
+  - amd64
+# ConvertX keeps its accounts and conversion history in SQLite, and a hot backup
+# could copy the database mid-write.
+backup: cold
+description:
+  Converts files between hundreds of formats, from documents and ebooks to
+  images, audio, video and 3D models. Upload in the browser, pick a format, and
+  ConvertX runs the conversion with FFmpeg, LibreOffice, ImageMagick, Calibre,
+  Pandoc or another of its converters.
+image: 'ghcr.io/kanso-labs/home-assistant-application-convertx'
+# nginx answers ingress on a port of its own, see DOCS.md.
+ingress: true
+ingress_port: 3001
+# Supervisor reads a request through ingress whole and refuses one over 16 MiB,
+# unless it is streamed. Uploading a video to convert is routinely larger.
+ingress_stream: true
+init: false
+name: ConvertX
+options:
+  account_registration: false
+  allow_unauthenticated: false
+  auto_delete_every_n_hours: 24
+panel_icon: 'mdi:file-swap-outline'
+ports:
+  3000/tcp: 3000
+# The Configuration tab lists the options in the order the schema declares
+# them, so they follow the order a person decides them in: who may use
+# ConvertX, then how long it keeps what they convert, then how hard it works.
+schema:
+  account_registration: bool
+  allow_unauthenticated: bool
+  auto_delete_every_n_hours: int(0,)
+  max_convert_process: int(1,)?
+slug: convertx
+url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/convertx'
+version: '0.1.0' # x-release-please-version

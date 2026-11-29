@@ -1,0 +1,52 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: ConvertX
+# Runs ConvertX
+# ==============================================================================
+
+# nginx is what ingress and the published port reach, on 3001 and 3000. This is
+# ConvertX itself, on a port nothing publishes.
+export PORT=3002
+
+# The path init-convertx read from Supervisor, empty without ingress.
+WEBROOT="$(</run/convertx/webroot)"
+export WEBROOT
+
+JWT_SECRET="$(</data/jwt_secret)"
+export JWT_SECRET
+
+export ACCOUNT_REGISTRATION ALLOW_UNAUTHENTICATED AUTO_DELETE_EVERY_N_HOURS
+ACCOUNT_REGISTRATION="$(bashio::config 'account_registration')"
+ALLOW_UNAUTHENTICATED="$(bashio::config 'allow_unauthenticated')"
+AUTO_DELETE_EVERY_N_HOURS="$(bashio::config 'auto_delete_every_n_hours')"
+
+# Unset is unlimited, which is ConvertX's own default.
+if bashio::config.has_value 'max_convert_process'; then
+  MAX_CONVERT_PROCESS="$(bashio::config 'max_convert_process')"
+  export MAX_CONVERT_PROCESS
+fi
+
+# HTTP_ALLOWED only decides whether ConvertX marks its session cookie Secure,
+# and ConvertX cannot tell whether the browser is on HTTPS, because nginx sits
+# in front of it. nginx can, and marks the cookie Secure itself exactly when
+# the browser is; see nginx.conf. Left to ConvertX, a Home Assistant reached
+# over plain HTTP would never keep anyone signed in.
+export HTTP_ALLOWED=true
+
+if bashio::config.true 'allow_unauthenticated'; then
+  bashio::log.warning 'ConvertX is open to anyone who can reach port 3000,' \
+    'without signing in'
+fi
+
+bashio::log.info 'Starting ConvertX...'
+
+cd /app || bashio::exit.nok 'The application directory is missing'
+
+# Calibre and LibreOffice write their settings under the home directory, which
+# s6-setuidgid leaves as root's.
+export HOME=/home/convertx
+
+# The command upstream's image runs, as the user it creates. Its entrypoint,
+# which s6-overlay replaces, ran it as root unless told otherwise.
+exec s6-setuidgid convertx /app/convertx
