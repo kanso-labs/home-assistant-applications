@@ -1,0 +1,25 @@
+configuration:
+  account_registration:
+    description: >-
+      Lets anyone who reaches ConvertX create an account. The first account is
+      always created, whatever this says; leave it off if that account is the
+      only one you want.
+    name: Account registration
+  allow_unauthenticated:
+    description: >-
+      Lets anyone who reaches ConvertX convert files without signing in. Ingress
+      is still behind Home Assistant's sign-in, but port 3000 is not, so leave
+      this off unless only people you trust can reach that port.
+    name: Use without signing in
+  auto_delete_every_n_hours:
+    description: >-
+      Deletes uploads and converted files older than this many hours, checking
+      every that many hours. 0 keeps them until they are deleted by hand.
+    name: Delete files after (hours)
+  max_convert_process:
+    description: >-
+      The most conversions ConvertX runs at once. Unset is no limit; a low
+      number keeps a large batch from taking every core of a small machine.
+    name: Concurrent conversions
+network:
+  3000/tcp: The port the ConvertX web interface listens on.

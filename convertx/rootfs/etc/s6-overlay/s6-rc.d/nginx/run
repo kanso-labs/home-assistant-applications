@@ -1,0 +1,11 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: ConvertX
+# Runs nginx, which serves ConvertX to ingress on 3001 and to your network on
+# 3000
+# ==============================================================================
+
+bashio::log.info 'Starting nginx...'
+
+exec nginx
