@@ -100,6 +100,72 @@ const versionNames = (app, dockerfile) => {
   return [...new Set([...names, ...packages(app)])]
 }
 
+// The iptables extensions Home Assistant OS's kernel has, read from its
+// /proc/config.gz on 18.4 and from buildroot-external/kernel/v6.18.y in
+// home-assistant/operating-system. Every iptables match beyond the plainest,
+// and every target but the built-in ones, needs its extension's module, which
+// HAOS mostly leaves out, while the kernels of Docker Desktop and GitHub's
+// runners carry them all. So a rule passes every test here and fails on a real
+// Home Assistant, as qBittorrent 1.4.0's -m multiport did. tcp, udp and icmp
+// come with the iptables core. Mark and connmark are left out: the 18.4 kernel
+// reports their options unset. A rule that needs one not listed is better
+// written in native nftables, which needs none.
+const haosMatches = [
+  'addrtype',
+  'comment',
+  'conntrack',
+  'icmp',
+  'icmp6',
+  'ipvs',
+  'pkttype',
+  'set',
+  'state',
+  'tcp',
+  'udp',
+]
+const haosTargets = [
+  'ACCEPT',
+  'DNAT',
+  'DROP',
+  'MASQUERADE',
+  'NETMAP',
+  'QUEUE',
+  'REDIRECT',
+  'RETURN',
+  'SNAT',
+  'TCPMSS',
+]
+
+// Every iptables match and target named in the shell scripts under rootfs/, in
+// any file that runs iptables. Comment lines are left out, so a file that only
+// mentions iptables is not read.
+const iptablesExtensions = (app) => {
+  const found = []
+  const files = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`
+      if (entry.isDirectory()) return files(path)
+      return entry.isFile() ? [path] : []
+    })
+  for (const file of existsSync(`${app}/rootfs`)
+    ? files(`${app}/rootfs`)
+    : []) {
+    const text = readFileSync(file, 'latin1')
+    if (!/^#!.*\b(ba)?sh\b|^# shellcheck shell=/m.test(text)) continue
+    const code = text
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n')
+    if (!/\bip6?tables\b/.test(code)) continue
+    for (const [, flag, name] of code.matchAll(
+      /(?:^|[\s"'])(-m|--match|-j|--jump)\s+(\S+)/g,
+    )) {
+      found.push({ file, kind: flag.includes('j') ? 'target' : 'match', name })
+    }
+  }
+  return found
+}
+
 const apps = readdirSync('.', { withFileTypes: true })
   .filter(
     (entry) => entry.isDirectory() && existsSync(`${entry.name}/config.yaml`),
@@ -238,6 +304,17 @@ for (const app of apps) {
       readFileSync(file, 'latin1').startsWith('#!')
     )
       fail(app, `${file} starts with #! but is not executable in git`)
+  }
+
+  // An iptables rule works on Home Assistant OS only with extensions its
+  // kernel has.
+  for (const { file, kind, name } of iptablesExtensions(app)) {
+    const allowed = kind === 'match' ? haosMatches : haosTargets
+    if (!allowed.includes(name.replace(/^["']|["']$/g, '')))
+      fail(
+        app,
+        `${file} uses the iptables ${kind} ${name}, which Home Assistant OS's kernel does not have, or which cannot be read from the script; write it in native nftables`,
+      )
   }
 
   const dockerfile = readFileSync(`${app}/Dockerfile`, 'utf8')

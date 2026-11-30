@@ -19,17 +19,19 @@ ARG QBITTORRENT_VERSION=5.2.1-r0
 # configuration its package ships is replaced by the one in rootfs/, which
 # serves nothing else. The rest is for the optional WireGuard tunnel: wg to set
 # it up, iproute2 for its routing table and rules, which BusyBox's ip cannot
-# write, iptables for its kill switch, natpmpc from libnatpmp to ask the VPN to
-# forward a port, and tinyproxy for the proxy through it. They are left to the
+# write, nftables for its kill switch, natpmpc from libnatpmp to ask the VPN to
+# forward a port, tinyproxy for the proxy through it, and setpriv to start
+# qBittorrent without the NET_ADMIN all of that needs. They are left to the
 # base image's Alpine release rather than pinned, as none of them is what this
 # application ships.
 RUN \
   apk add --no-cache \
     iproute2 \
-    iptables \
     libnatpmp \
+    nftables \
     nginx \
     "qbittorrent-nox=${QBITTORRENT_VERSION}" \
+    setpriv \
     tinyproxy \
     wireguard-tools-wg
 

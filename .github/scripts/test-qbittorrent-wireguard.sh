@@ -78,13 +78,23 @@ docker network create --subnet 10.231.0.0/24 "${prefix}-wan" > /dev/null
 
 mkdir -p "${work}/bin" "${work}/config" "${work}/data"
 
-# Answers bashio as the Supervisor would, with the options in options.json.
+# Answers bashio as the Supervisor would, with the options in options.json, or
+# fails every request as a Supervisor in trouble would when that file says
+# error.
 cat > "${work}/bin/supervisor.py" << 'PYTHON'
 import http.server, json
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        options = open('/work/options.json').read().strip()
+        if options == 'error':
+            body = json.dumps({'result': 'error', 'message': 'test'}).encode()
+            self.send_response(500)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == '/addons/self/options/config':
-            data = json.load(open('/work/options.json'))
+            data = json.loads(options)
         else:
             data = {'ingress_entry': '/api/hassio_ingress/test', 'version': 'test'}
         body = json.dumps({'result': 'ok', 'data': data}).encode()
@@ -228,6 +238,13 @@ stop_capture() {
 }
 # Replies from the web interface to the client beyond the internal network are
 # expected, and nothing else but the tunnel.
+# qBittorrent's bounding set, which must not hold NET_ADMIN, bit 12.
+qbittorrent_lacks_net_admin() {
+  local mask
+  mask="$(in_qbt sh -c 'grep CapBnd /proc/$(pgrep -x qbittorrent-nox)/status' | awk '{ print $2 }')"
+  [[ -n "${mask}" ]] && (((16#${mask} & 0x1000) == 0))
+}
+container_stopped() { [[ "$(docker inspect -f '{{.State.Running}}' "${prefix}-qbt")" == 'false' ]]; }
 only_tunnel_left() {
   local others
   others="$(egress_packets | grep -v -E ' > 10\.231\.0\.10\.51820: UDP| 172\.31\.250\.10\.8080 > ' || true)"
@@ -242,7 +259,7 @@ echo 'WireGuard off: the application behaves as it always has'
 start_qbittorrent '{"wireguard_enabled": false, "wireguard_port_forwarding": false, "wireguard_proxy": false}'
 if wait_for 120 webui_up; then pass 'the web interface answers'; else fail 'the web interface answers'; fi
 check_not 'there is no WireGuard interface' in_qbt ip link show wg0
-check 'the firewall is left open' sh -c "docker exec ${prefix}-qbt iptables-nft -S OUTPUT | grep -qx -- '-P OUTPUT ACCEPT'"
+check_not 'there is no kill switch' in_qbt nft list table inet qbittorrent
 check 'traffic leaves under the real address' is 10.231.0.254 egress_ip http://10.231.0.20/
 check 'qBittorrent is bound to no interface' sh -c "! docker exec ${prefix}-qbt grep -q 'Session\\\\Interface=' /config/qBittorrent/config/qBittorrent.conf"
 check 'the default peer port is seeded' sh -c "docker exec ${prefix}-qbt grep -qx 'Session\\\\Port=6881' /config/qBittorrent/config/qBittorrent.conf"
@@ -273,6 +290,7 @@ check_not 'with the routing broken, the firewall still blocks' egress_ip http://
 docker exec "${prefix}-qbt" ip rule del pref 50 lookup main
 check_not 'the PostUp line did not run' in_qbt test -e /tmp/postup-ran
 check 'qBittorrent is bound to wg0' is wg0 pref current_network_interface
+check 'qBittorrent runs without NET_ADMIN' qbittorrent_lacks_net_admin
 check 'UPnP and NAT-PMP to the router are off' is false pref upnp
 if wait_for 90 is 41234 pref listen_port; then
   pass 'qBittorrent listens on the forwarded port'
@@ -290,9 +308,12 @@ fi
 stop_capture
 if only_tunnel_left; then pass 'nothing left the uplink but the tunnel'; else fail 'nothing left the uplink but the tunnel'; fi
 check 'no DNS left the container outside the tunnel' sh -c "! docker exec ${prefix}-router tcpdump -n -r /tmp/capture.pcap 'src host 172.31.250.10 and port 53' 2> /dev/null | grep -q ."
-if in_qbt ip6tables-nft -S OUTPUT > /dev/null 2>&1; then
-  check 'IPv6 outside the tunnel is dropped' sh -c "docker exec ${prefix}-qbt ip6tables-nft -S OUTPUT | grep -qx -- '-P OUTPUT DROP'"
-fi
+check 'the kill switch drops what it does not allow' sh -c "docker exec ${prefix}-qbt nft list chain inet qbittorrent output | grep -q 'policy drop'"
+# Home Assistant OS's kernel has few of the xt extensions that iptables
+# matches go through, and the kernels this runs on have them all, so a rule
+# that needs one would pass here and fail there. The kill switch is native
+# nftables alone, which shows as no xt expression in its table.
+check 'the kill switch needs no xt extension' sh -c "docker exec ${prefix}-qbt nft list table inet qbittorrent | grep -q 'chain output' && ! docker exec ${prefix}-qbt nft list table inet qbittorrent | grep -q -w xt"
 
 echo
 echo 'The tunnel drops'
@@ -300,7 +321,9 @@ start_capture
 docker exec "${prefix}-vpn" ip link set wg0 down
 check_not 'nothing reaches the internet' egress_ip http://10.231.0.20/
 check_not 'nothing reaches it by name either' egress_ip http://echo.test/
-if wait_for 300 log_has 'The WireGuard tunnel is down'; then pass 'the monitor reports the tunnel down'; else fail 'the monitor reports the tunnel down'; fi
+# The monitor waits for a handshake 240 seconds old, and the last one can be
+# up to two minutes old when the server stops, so this takes up to six.
+if wait_for 480 log_has 'The WireGuard tunnel is down'; then pass 'the monitor reports the tunnel down'; else fail 'the monitor reports the tunnel down'; fi
 stop_capture
 if only_tunnel_left; then pass 'only the tunnel tried to leave while it was down'; else fail 'only the tunnel tried to leave while it was down'; fi
 docker exec "${prefix}-vpn" ip link set wg0 up
@@ -309,12 +332,30 @@ check 'traffic leaves through the tunnel again' is 10.231.0.10 egress_ip http://
 docker stop "${prefix}-qbt" > /dev/null
 
 echo
+echo 'The options cannot be read, and WireGuard was on: nothing starts'
+start_qbittorrent 'error'
+if wait_for 60 container_stopped; then pass 'the application stops'; else fail 'the application stops'; fi
+check 'the log says why' log_has 'Could not read the wireguard_enabled option'
+check_not 'qBittorrent never started' log_has 'Starting qBittorrent'
+
+echo
 echo 'WireGuard off again: qBittorrent gets its settings back'
 start_qbittorrent '{"wireguard_enabled": false, "wireguard_port_forwarding": false, "wireguard_proxy": false}'
 if wait_for 120 webui_up; then pass 'the web interface answers'; else fail 'the web interface answers'; fi
 check 'qBittorrent is bound to no interface' sh -c "! docker exec ${prefix}-qbt grep -q 'Session\\\\Interface=' /config/qBittorrent/config/qBittorrent.conf"
+check "the API key the application made is gone" sh -c "! docker exec ${prefix}-qbt grep -q 'WebUI\\\\APIKey=' /config/qBittorrent/config/qBittorrent.conf"
 check 'the peer port is back to 6881' sh -c "docker exec ${prefix}-qbt grep -qx 'Session\\\\Port=6881' /config/qBittorrent/config/qBittorrent.conf"
 check 'traffic leaves under the real address' is 10.231.0.254 egress_ip http://10.231.0.20/
+
+docker stop "${prefix}-qbt" > /dev/null
+
+echo
+echo 'The options cannot be read, and WireGuard was off: it starts as before'
+start_qbittorrent 'error'
+if wait_for 120 webui_up; then pass 'the web interface answers'; else fail 'the web interface answers'; fi
+check 'the log says why WireGuard is off' log_has 'WireGuard was off when it last could'
+check_not 'there is no WireGuard interface' in_qbt ip link show wg0
+docker stop "${prefix}-qbt" > /dev/null
 
 echo
 if [[ ${failures} -gt 0 ]]; then

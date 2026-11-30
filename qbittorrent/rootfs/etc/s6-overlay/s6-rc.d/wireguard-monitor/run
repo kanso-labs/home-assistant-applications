@@ -12,7 +12,7 @@ source /usr/lib/qbittorrent/wireguard.sh
 
 # s6 restarts a service that exits, so with WireGuard off this one stays up and
 # does nothing.
-if ! bashio::config.true 'wireguard_enabled'; then
+if ! tunnel_is_set_up; then
   exec sleep infinity
 fi
 
@@ -20,9 +20,11 @@ fi
 # 60 seconds and it asks for them to be renewed within 45.
 readonly interval=30
 # WireGuard shakes hands every two minutes while traffic flows, and the monitor
-# sends some every check, so a handshake older than this means the server has
-# stopped answering.
-readonly stale_after=180
+# sends some every check. A session key lasts three minutes, and the side that
+# did not start the last handshake waits for it to run out before starting the
+# next, so a handshake can be up to 210 seconds old on a working tunnel. One
+# older than this means the server has stopped answering.
+readonly stale_after=240
 # The public address is asked for every this many checks, which is every five
 # minutes: it goes to a service outside the tunnel's provider.
 readonly ip_every=10
@@ -31,11 +33,11 @@ real_ip="$(cat "${wg_run}/real-ip" 2> /dev/null || true)"
 vpn_ip="$(cat "${wg_run}/vpn-ip" 2> /dev/null || true)"
 forwarding=false
 gateway=''
-if bashio::config.true 'wireguard_port_forwarding'; then
+if option_on 'wireguard_port_forwarding'; then
   forwarding=true
   # NAT-PMP is asked of the tunnel's DNS server, which is the gateway at the
   # providers that offer it, Proton VPN's 10.2.0.1 among them.
-  gateway="$(head -n 1 "${wg_run}/probe" 2> /dev/null || true)"
+  gateway="$(cat "${wg_run}/gateway-natpmp" 2> /dev/null || true)"
   if [[ -z "${gateway}" ]]; then
     bashio::log.warning 'Port forwarding is on, but the tunnel has no IPv4 DNS server to ask for a port, so none is forwarded.'
     forwarding=false

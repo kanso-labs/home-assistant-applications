@@ -9,7 +9,13 @@
 # init-qbittorrent, which runs first.
 bashio::log.info 'Starting qBittorrent...'
 
-exec qbittorrent-nox \
+# The container holds NET_ADMIN for the WireGuard tunnel's routes and firewall,
+# and qBittorrent needs none of it, so it is dropped from the capabilities
+# qBittorrent can ever hold. That keeps qBittorrent itself from changing them,
+# but it is not a wall around what qBittorrent runs: it is still root, as an
+# application that writes under /share and /media has to be, so a program it
+# starts could rewrite a file that something holding NET_ADMIN runs later.
+exec setpriv --inh-caps=-net_admin --bounding-set=-net_admin -- qbittorrent-nox \
   --profile=/config \
   --webui-port=8080 \
   --confirm-legal-notice

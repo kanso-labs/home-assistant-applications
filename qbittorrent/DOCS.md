@@ -148,9 +148,9 @@ matters then is the one the VPN forwards.
 
 With `wireguard_enabled` on, everything the application sends to the internet
 goes through a WireGuard tunnel to your VPN provider, and nothing goes any other
-way. Bring your own provider and its WireGuard file; Proton VPN is the one to
-pick if you want to seed well, because it forwards a port over NAT-PMP, and the
-steps for it are at the end of this section.
+way once the tunnel is up. Bring your own provider and its WireGuard file;
+Proton VPN is the one to pick if you want to seed well, because it forwards a
+port over NAT-PMP, and the steps for it are at the end of this section.
 
 **This has been tested in containers, against a WireGuard server of the tests'
 own, and not yet on a real Home Assistant with a real provider.** The checks
@@ -159,16 +159,43 @@ below are what the tests prove.
 ### What it guarantees
 
 - **qBittorrent does not start until the tunnel is up.** The application brings
-  the tunnel up first, waits for the VPN server to answer, and checks that
-  traffic leaves under an address other than your own. If any of that fails, it
-  stops with the reason in its log, and qBittorrent never starts.
-- **Nothing leaves outside the tunnel, in three layers.** qBittorrent is bound
-  to the tunnel's interface, `wg0`, under Tools → Options → Advanced. The
-  container's routing sends every packet into the tunnel, with nothing behind it
-  but a dead end. And a firewall lets nothing out of Home Assistant's network
-  except the tunnel itself, traffic to Home Assistant and the other
-  applications, and replies to connections that came in, such as your browser's.
-  Any one of the three holds if the others fail.
+  the tunnel up first and waits for the VPN server to answer. If it does not, or
+  the WireGuard file cannot be used, or the kill switch cannot be written, it
+  stops with the reason in its log, and qBittorrent never starts. If the
+  application cannot read its own options from Home Assistant, it does what it
+  did the last time it could: it stops if WireGuard was on then, and starts
+  without it, as before WireGuard was an option, if it was off. The one start
+  this cannot cover is the first after turning WireGuard on, should Home
+  Assistant fail to answer just then: the application has not yet seen it on, so
+  it starts without the tunnel, and says so in the log. It then asks for the
+  public address traffic leaves under, and stops if that is your own. That check
+  needs an answer from a public address service, with the tunnel and without it,
+  and when one does not come, the log says so and qBittorrent starts behind the
+  kill switch anyway, without the comparison.
+- **Before the tunnel is up, three things leave the usual way:** the question to
+  `api.ipify.org`, or `icanhazip.com` if it does not answer, for your own public
+  address, which the monitor compares against later; the DNS lookups of those
+  names; and the lookup of the VPN server's name, when the WireGuard file's
+  `Endpoint` gives a name rather than an address. Proton VPN's files give an
+  address. qBittorrent is not running yet.
+- **Nothing leaves outside the tunnel, in three layers.** qBittorrent's torrent
+  traffic is bound to the tunnel's interface, `wg0`, under Tools → Options →
+  Advanced. The container's routing sends everything into the tunnel, with
+  nothing behind it but a dead end, except the tunnel's own packets, traffic to
+  Home Assistant's network, and what is sent from the container's own address
+  there, which the firewall then holds. And a firewall lets nothing out of Home
+  Assistant's network except the tunnel itself, traffic to Home Assistant and
+  the other applications, and replies to connections that came in, such as your
+  browser's. The firewall is the layer that holds on its own: the tests break
+  the routing on purpose and check that nothing gets out. The firewall is
+  written in native nftables, which Home Assistant OS's kernel has whole, so
+  that it does not depend on the few iptables extensions that kernel carries.
+  qBittorrent runs without the privilege that changes either, so it cannot
+  change them itself. That is not a wall around what it runs, though: it still
+  runs as root, as an application that writes to `/share` and `/media` has to,
+  so a program set under **Run external program** could rewrite one the
+  application runs with that privilege. Set one only if you trust it as you
+  would the application.
 - **If the tunnel goes down, nothing gets out.** Torrents stall rather than
   carry on in the open. A monitor checks the tunnel every 30 seconds, logs when
   the VPN server has stopped answering and when it is back, and starts the
@@ -208,7 +235,12 @@ the providers that offer it: `10.2.0.1` at Proton VPN.
 
 To call the API without your password, the application uses qBittorrent's API
 key, under Tools → Options → WebUI, and creates one when there is none. If you
-regenerate it, the application reads the new one.
+regenerate it, the application reads the new one. The key opens the whole API
+without a password, so keep it as you would the password. A key the application
+created is removed again when WireGuard is turned off, unless it was replaced
+meanwhile. Version 1.4.0 did not note which key it created, so one made then is
+left in place, and the log says so when WireGuard is turned off: remove it under
+Tools → Options → WebUI if you do not use it.
 
 ### The proxy
 
@@ -225,10 +257,10 @@ a trailing slash or `.git`.
 ### What changes in qBittorrent's settings
 
 Turning WireGuard on binds qBittorrent to `wg0` and turns UPnP off, and the
-forwarded port, when there is one, becomes its listening port. What those
-settings were is kept in `/data`, and turning WireGuard off puts them back: the
-listening port goes back to what it was only if it is still the one the VPN
-forwarded, so a port you chose by hand meanwhile stays.
+forwarded port, when there is one, becomes its listening port, with an API key
+to set it by. What those settings were is kept in `/data`, and turning WireGuard
+off puts them back: the listening port goes back to what it was only if it is
+still the one the VPN forwarded, so a port you chose by hand meanwhile stays.
 
 While WireGuard is on, names of other applications and of Home Assistant itself
 do not resolve inside this application, since Home Assistant's DNS server is
