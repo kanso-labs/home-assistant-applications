@@ -25,9 +25,9 @@ deliberate.
 
 ## Configuration
 
-qBittorrent has no application options. Everything is configured from its own
-web interface, and the settings live in the application's configuration
-directory so they survive restarts and updates.
+qBittorrent itself is configured from its own web interface, and the settings
+live in the application's configuration directory so they survive restarts and
+updates.
 
 Two defaults are seeded on first start, because qBittorrent's own would be wrong
 here:
@@ -39,6 +39,47 @@ here:
 
 Both are only written when no configuration exists, so anything you change
 afterwards is left alone.
+
+The application's options are all for the optional WireGuard VPN, described
+under [WireGuard VPN](#wireguard-vpn). Left as they are, it behaves exactly as
+it did before they existed.
+
+```yaml
+wireguard_enabled: false
+wireguard_config: proton.conf
+wireguard_dns: ''
+wireguard_port_forwarding: false
+wireguard_proxy: false
+```
+
+### Option: `wireguard_enabled`
+
+Sends everything the application sends through a WireGuard VPN, and lets nothing
+out any other way. Off by default.
+
+### Option: `wireguard_config`
+
+The provider's WireGuard file, by its name in the application's configuration
+folder, such as `proton.conf`. Left empty, the only `.conf` file there is used,
+and the application refuses to start if there are several.
+
+### Option: `wireguard_dns`
+
+DNS servers to use through the tunnel, separated by commas, for a WireGuard file
+that names none in its `DNS` line. The file's own servers win when it has them.
+
+### Option: `wireguard_port_forwarding`
+
+Asks the VPN to forward a port to qBittorrent over NAT-PMP, and makes that port
+qBittorrent's listening port, as it changes. Proton VPN offers it. Off by
+default.
+
+### Option: `wireguard_proxy`
+
+Runs an HTTP proxy on port 8118 for the other applications on this Home
+Assistant, whose traffic leaves through the tunnel too. Off by default.
+
+### Watchdog
 
 Turn on **Watchdog** on the application's Info tab to have Home Assistant
 restart qBittorrent when it stops answering, not only when it exits. The image
@@ -92,19 +133,142 @@ Four things follow from that:
 
 ## Ports
 
-| Port       | Purpose                                                     |
-| ---------- | ----------------------------------------------------------- |
-| `6881/tcp` | Peer connections. Forward this on your router to seed well. |
-| `6881/udp` | Peer connections and DHT.                                   |
-| `8080/tcp` | Web interface and API, which Radarr and Sonarr call.        |
+| Port       | Purpose                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| `6881/tcp` | Peer connections. Forward this on your router to seed well.                                    |
+| `6881/udp` | Peer connections and DHT.                                                                      |
+| `8080/tcp` | Web interface and API, which Radarr and Sonarr call.                                           |
+| `8118/tcp` | The proxy through the tunnel, with `wireguard_proxy` on. Closed, and needs no port: see below. |
+
+With WireGuard on, peers reach qBittorrent through the tunnel alone, so `6881`
+does nothing and forwarding it on your router is pointless. The port that
+matters then is the one the VPN forwards.
+
+## WireGuard VPN
+
+With `wireguard_enabled` on, everything the application sends to the internet
+goes through a WireGuard tunnel to your VPN provider, and nothing goes any other
+way. Bring your own provider and its WireGuard file; Proton VPN is the one to
+pick if you want to seed well, because it forwards a port over NAT-PMP, and the
+steps for it are at the end of this section.
+
+**This has been tested in containers, against a WireGuard server of the tests'
+own, and not yet on a real Home Assistant with a real provider.** The checks
+below are what the tests prove.
+
+### What it guarantees
+
+- **qBittorrent does not start until the tunnel is up.** The application brings
+  the tunnel up first, waits for the VPN server to answer, and checks that
+  traffic leaves under an address other than your own. If any of that fails, it
+  stops with the reason in its log, and qBittorrent never starts.
+- **Nothing leaves outside the tunnel, in three layers.** qBittorrent is bound
+  to the tunnel's interface, `wg0`, under Tools → Options → Advanced. The
+  container's routing sends every packet into the tunnel, with nothing behind it
+  but a dead end. And a firewall lets nothing out of Home Assistant's network
+  except the tunnel itself, traffic to Home Assistant and the other
+  applications, and replies to connections that came in, such as your browser's.
+  Any one of the three holds if the others fail.
+- **If the tunnel goes down, nothing gets out.** Torrents stall rather than
+  carry on in the open. A monitor checks the tunnel every 30 seconds, logs when
+  the VPN server has stopped answering and when it is back, and starts the
+  tunnel over every two minutes meanwhile. Every five minutes it also asks for
+  the public address traffic leaves under, and if that is ever your own, it
+  stops the application at once.
+- **DNS goes through the tunnel.** Names are looked up from the servers in the
+  WireGuard file's `DNS` line, or `wireguard_dns`, through the tunnel. Home
+  Assistant's own DNS server, and Docker's, are blocked, so no lookup can leave
+  any other way, and a server that would not be reached through the tunnel is
+  refused at start.
+- **IPv6 cannot leak.** It goes through the tunnel when the WireGuard file gives
+  the tunnel an IPv6 address and sends `::/0` through it, and is blocked
+  outright otherwise.
+- **UPnP and NAT-PMP to your router are turned off** in qBittorrent, since the
+  router would forward a port to an address qBittorrent no longer listens on.
+
+The web interface keeps working as before, through ingress, from your browser on
+port 8080, and for Radarr, Sonarr and the rest, which reach qBittorrent over
+Home Assistant's internal network. So does the API.
+
+`PostUp`, `PreUp`, `PostDown`, `PreDown`, `Table` and `SaveConfig` lines in the
+WireGuard file are ignored, with a warning in the log: they run commands and
+write routes, and the application makes its own.
+
+### Port forwarding
+
+Without a forwarded port, qBittorrent can only reach peers, never be reached by
+them, which is fine for downloading and poor for seeding. With
+`wireguard_port_forwarding` on, the application asks the VPN for a port over
+NAT-PMP every 30 seconds, as Proton VPN asks, and sets qBittorrent's listening
+port to it through qBittorrent's API whenever it changes, including after the
+tunnel reconnects.
+
+NAT-PMP is asked of the tunnel's first DNS server, which is the VPN's gateway at
+the providers that offer it: `10.2.0.1` at Proton VPN.
+
+To call the API without your password, the application uses qBittorrent's API
+key, under Tools → Options → WebUI, and creates one when there is none. If you
+regenerate it, the application reads the new one.
+
+### The proxy
+
+With `wireguard_proxy` on, an HTTP proxy listens on port 8118 on Home
+Assistant's internal network, and what it fetches leaves through the tunnel,
+under the same kill switch. It is for the other applications: Prowlarr, for one,
+can send its indexer requests through it, under Settings → General → Proxy, with
+`2dd33fbd-qbittorrent` as the host, `8118` as the port, and type HTTP. It
+answers Home Assistant's applications alone, so the port stays closed under
+Network. Use the **Hostname** on this application's **Info** tab if yours
+differs from `2dd33fbd-qbittorrent`: it does when the repository was added with
+a trailing slash or `.git`.
+
+### What changes in qBittorrent's settings
+
+Turning WireGuard on binds qBittorrent to `wg0` and turns UPnP off, and the
+forwarded port, when there is one, becomes its listening port. What those
+settings were is kept in `/data`, and turning WireGuard off puts them back: the
+listening port goes back to what it was only if it is still the one the VPN
+forwarded, so a port you chose by hand meanwhile stays.
+
+While WireGuard is on, names of other applications and of Home Assistant itself
+do not resolve inside this application, since Home Assistant's DNS server is
+blocked. Nothing in qBittorrent needs them.
+
+### Proton VPN, step by step
+
+1. Sign in to your Proton account, open **Downloads**, then **WireGuard
+   configuration**.
+2. Give the device a name, choose **Router** or **GNU/Linux** as the platform,
+   and turn on **NAT-PMP (Port Forwarding)**. Leave **VPN Accelerator** as it
+   is.
+3. Pick a server marked with the port forwarding icon, a P2P server, and select
+   **Create**, then **Download**. Proton shows the private key only now, so keep
+   the file: deleting its configuration in your account revokes it.
+4. Rename the file to something short, such as `proton.conf`, and copy it into
+   this application's configuration folder. That is
+   `addon_configs/2dd33fbd_qbittorrent` on Home Assistant's file shares, with
+   the Samba or the Studio Code Server application, or
+   `/addon_configs/2dd33fbd_qbittorrent` from the SSH application. Its name
+   there carries the same prefix as its **Hostname** on the **Info** tab.
+5. On this application's **Configuration** tab, turn on **WireGuard**, set
+   **WireGuard configuration** to `proton.conf`, and turn on **Port
+   forwarding**. Save, then restart the application.
+6. Check the log. It should say that the tunnel is up, the address traffic
+   leaves under, that DNS goes through the tunnel, and, within a minute, the
+   port Proton forwards. qBittorrent's Tools → Options → Connection then shows
+   that port.
+
+Proton's file names `10.2.0.1` as its DNS server, which is also where NAT-PMP is
+asked, so `wireguard_dns` stays empty.
 
 ## Storage
 
-| Path      | Access     | Holds                                    |
-| --------- | ---------- | ---------------------------------------- |
-| `/config` | read/write | The qBittorrent configuration and state  |
-| `/media`  | read/write | Your media library                       |
-| `/share`  | read/write | Downloads, under `qbittorrent/downloads` |
+| Path      | Access     | Holds                                                                    |
+| --------- | ---------- | ------------------------------------------------------------------------ |
+| `/config` | read/write | The qBittorrent configuration and state, and your WireGuard file         |
+| `/data`   | read/write | With WireGuard on, the qBittorrent settings it changed, to put them back |
+| `/media`  | read/write | Your media library                                                       |
+| `/share`  | read/write | Downloads, under `qbittorrent/downloads`                                 |
 
 Downloads still land in `/share` by default, and letting Radarr and Sonarr file
 them into `/media` remains the tidier arrangement. `/media` is mapped so that
@@ -134,11 +298,16 @@ For questions about qBittorrent itself rather than this packaging, see the
 ## Credits
 
 The icon comes from
-[alexbelgium/hassio-addons](https://github.com/alexbelgium/hassio-addons), which
-also served as a reference for what a Home Assistant qBittorrent needs. That
-packaging is considerably broader than this one — it carries VPN support, CIFS
-mounts and hardware device access. This application deliberately ships none of
-that, and asks for no elevated privileges.
+[alexbelgium/hassio-addons](https://github.com/alexbelgium/hassio-addons), MIT
+licensed, which also served as a reference for what a Home Assistant qBittorrent
+needs. Its WireGuard support was the model for this one's: binding qBittorrent
+to the tunnel's interface, and checking the public address against the host's.
+The implementation here is written afresh, and differs where it matters: it
+keeps the WireGuard file's DNS rather than removing it, sends the whole
+container through the tunnel behind a firewall rather than routing by source
+address, and forwards a port over NAT-PMP. That packaging is still considerably
+broader than this one — it carries OpenVPN, CIFS mounts and hardware device
+access, none of which ships here.
 
 The logo sets the same icon beside qBittorrent's name.
 
@@ -146,3 +315,17 @@ qBittorrent itself is developed by the
 [qBittorrent team](https://github.com/qbittorrent/qBittorrent). Its source is
 GPLv2 or later, while the binary distribution is GPLv3 or later, since it
 carries GPLv3 assets. What ships here is Alpine's `qbittorrent-nox` package.
+
+## A note on elevated privileges
+
+This application asks Home Assistant for one privilege, `NET_ADMIN`, so that it
+can create the WireGuard interface and write the routes and the firewall rules
+that keep traffic inside it. It did without any until WireGuard support came,
+and Home Assistant shows the privilege, and a lower security rating, whether or
+not WireGuard is on.
+
+`NET_ADMIN` here reaches only the application's own network, which Docker keeps
+apart from the host's and every other application's: the rules it writes cannot
+touch them. Nothing uses it while WireGuard is off. It does not need
+`/dev/net/tun` either, which a WireGuard written in software would, since it
+uses the host kernel's WireGuard, which Home Assistant OS ships.

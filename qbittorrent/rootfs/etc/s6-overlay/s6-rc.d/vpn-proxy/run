@@ -1,0 +1,39 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: qBittorrent
+# Runs an HTTP proxy on Home Assistant's internal network, whose traffic leaves
+# through the WireGuard tunnel, when both are on
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/qbittorrent/wireguard.sh
+source /usr/lib/qbittorrent/wireguard.sh
+
+readonly conf='/run/tinyproxy.conf'
+
+# s6 restarts a service that exits, so with the proxy off this one stays up and
+# does nothing.
+if ! bashio::config.true 'wireguard_enabled' || ! bashio::config.true 'wireguard_proxy'; then
+  exec sleep infinity
+fi
+
+uplink="$(< "${wg_run}/uplink")"
+address="$(uplink_addresses 4 "${uplink}" | head -n 1)"
+
+# The proxy listens on the internal network alone, and takes requests only from
+# it, so the other applications can use it and nothing beyond Home Assistant
+# can. What it fetches follows the container's routes, through the tunnel, and
+# with the tunnel down it fetches nothing.
+{
+  echo 'Port 8118'
+  echo "Listen ${address}"
+  echo 'User nobody'
+  echo 'Group nobody'
+  echo 'Timeout 600'
+  echo 'LogLevel Notice'
+  echo 'DisableViaHeader Yes'
+  internal_networks 4 "${uplink}" | sed 's/^/Allow /'
+} > "${conf}"
+
+bashio::log.info "Starting the proxy on ${address}:8118, through the tunnel..."
+
+exec tinyproxy -d -c "${conf}"
