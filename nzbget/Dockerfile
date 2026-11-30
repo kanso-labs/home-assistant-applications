@@ -15,8 +15,11 @@ RUN \
   `# NZBGet calls lscpu on startup. Without it the binary still runs, but` \
   `# every start logs a "not found" error. The extensions in its Extension` \
   `# Manager are Python 3 scripts, so Python is installed and linked under` \
-  `# both names they call it by, as NZBGet's own image does.` \
+  `# both names they call it by, as NZBGet's own image does. nginx is what` \
+  `# Traefik reaches; the configuration its package ships is replaced by the` \
+  `# one in rootfs/, which serves nothing else.` \
   apk add --no-cache \
+    nginx \
     python3 \
     util-linux \
   \
@@ -66,17 +69,17 @@ COPY rootfs /
 
 # Supervisor shows the application as starting until the first result arrives,
 # and with the watchdog on, restarts it when the check fails. Ingress and the
-# published port both reach NZBGet on 6789 with nothing in between, so that is
-# where it is asked. -f is left off on purpose. The configuration NZBGet ships
-# lets 127.0.0.1 in without a password, under AuthorizedIP, but a user can take
-# it out, and FormAuth is seeded only into a new configuration. On an
-# installation with neither, NZBGet answers 401 to every page asked for without
-# the password, so any answer counts as the server being up, and only a
-# connection that is refused, dropped or left unanswered fails the check. A 401
-# to a request that sent no password is not logged. The start period leaves room
-# for the queue an older installation moves once, before NZBGet listens.
+# published port both reach NZBGet on 6789 with nothing in between, and Traefik
+# reaches it through nginx on 6790, so the check asks 6790, which passes it on
+# to 6789, and nginx and NZBGet must both answer. nginx answers 502 while NZBGet
+# is down, so any answer below 500 counts. nginx calls NZBGet from 127.0.0.2,
+# which NZBGet asks for its password unless a user has trusted it under
+# AuthorizedIP, so a 401 counts as the server being up too. A 401 to a request
+# that sent no password is not logged. The start period leaves room for the
+# queue an older installation moves once, before NZBGet listens.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=5 \
-  CMD curl -s -S -o /dev/null http://127.0.0.1:6789/ || exit 1
+  CMD code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:6790/)"; \
+    case "${code}" in [234]??) exit 0 ;; esac; exit 1
 
 # Expose the ports
 EXPOSE 6789
