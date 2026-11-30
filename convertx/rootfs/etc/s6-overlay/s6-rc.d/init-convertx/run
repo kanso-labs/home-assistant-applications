@@ -28,12 +28,14 @@ chmod 600 /data/jwt_secret
 # ConvertX writes every address into its pages, redirects and scripts in full,
 # from the root, so it cannot follow a path a proxy strips the way ingress
 # does. It serves under the path ingress has instead, and nginx puts that path
-# back on each request ingress sends it; see nginx.conf. Supervisor keeps that
-# path for as long as the application is installed.
+# back on each request ingress sends it, and takes it out again for the
+# published port, which serves ConvertX at its root; see nginx.conf. Supervisor
+# keeps that path for as long as the application is installed.
 mkdir -p "${run_dir}"
 webroot="$(bashio::app.ingress_entry)"
 if bashio::var.has_value "${webroot}"; then
-  bashio::log.info "Serving ConvertX under ${webroot}"
+  bashio::log.info "Serving ConvertX to ingress under ${webroot}," \
+    'and at the root of port 3000'
 fi
 
 # Read by the run script, which hands it to ConvertX as WEBROOT, and by the
@@ -41,6 +43,13 @@ fi
 # the root.
 printf '%s' "${webroot}" > "${run_dir}/webroot"
 
-# nginx.conf includes this, and has no other way to learn the path.
+# nginx.conf includes both, and has no other way to learn the path. sub_filter
+# is written only for a webroot, since without one there is nothing to take
+# out of a page.
 printf "map \$host \$convertx_webroot {\n    default '%s';\n}\n" "${webroot}" \
   > "${run_dir}/nginx-webroot.conf"
+if bashio::var.has_value "${webroot}"; then
+  printf "sub_filter '%s' '';\n" "${webroot}" > "${run_dir}/nginx-sub-filter.conf"
+else
+  : > "${run_dir}/nginx-sub-filter.conf"
+fi
