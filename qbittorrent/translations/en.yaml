@@ -1,4 +1,34 @@
+configuration:
+  wireguard_config:
+    description: >-
+      The WireGuard file from your VPN provider, in this application's
+      configuration folder, such as proton.conf. Left empty, the only .conf file
+      there is used.
+    name: WireGuard configuration
+  wireguard_dns:
+    description: >-
+      DNS servers to use through the tunnel when the WireGuard file names none,
+      separated by commas.
+    name: DNS through the tunnel
+  wireguard_enabled:
+    description: >-
+      Send all of qBittorrent's traffic through a WireGuard VPN, with nothing
+      leaving outside it. Off by default.
+    name: WireGuard
+  wireguard_port_forwarding:
+    description: >-
+      Ask the VPN to forward a port over NAT-PMP, as Proton VPN does, and make
+      it qBittorrent's listening port.
+    name: Port forwarding
+  wireguard_proxy:
+    description: >-
+      Run an HTTP proxy on port 8118 for the other applications, such as
+      Prowlarr, whose traffic leaves through the tunnel too.
+    name: Proxy through the tunnel
 network:
   6881/tcp: The port qBittorrent uses for peer connections.
   6881/udp: The port qBittorrent uses for peer connections and DHT.
   8080/tcp: The port the qBittorrent web interface listens on.
+  8118/tcp: >-
+    The proxy through the WireGuard tunnel, which answers only the other
+    applications on this Home Assistant, so it needs no port here.

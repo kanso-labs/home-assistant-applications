@@ -1,4 +1,34 @@
+configuration:
+  wireguard_config:
+    description: >-
+      O arquivo WireGuard do seu provedor de VPN, na pasta de configuração deste
+      aplicativo, como proton.conf. Vazio, usa o único arquivo .conf que houver
+      lá.
+    name: Configuração do WireGuard
+  wireguard_dns:
+    description: >-
+      Servidores DNS a usar pelo túnel quando o arquivo WireGuard não indicar
+      nenhum, separados por vírgulas.
+    name: DNS pelo túnel
+  wireguard_enabled:
+    description: >-
+      Envia todo o tráfego do qBittorrent por uma VPN WireGuard, sem nada sair
+      por fora dela. Desligado por padrão.
+    name: WireGuard
+  wireguard_port_forwarding:
+    description: >-
+      Pede à VPN que encaminhe uma porta por NAT-PMP, como a Proton VPN faz, e
+      usa essa porta como a porta de escuta do qBittorrent.
+    name: Encaminhamento de porta
+  wireguard_proxy:
+    description: >-
+      Roda um proxy HTTP na porta 8118 para os outros aplicativos, como o
+      Prowlarr, cujo tráfego também sai pelo túnel.
+    name: Proxy pelo túnel
 network:
   6881/tcp: A porta que o qBittorrent usa para conexões com pares.
   6881/udp: A porta que o qBittorrent usa para conexões com pares e DHT.
   8080/tcp: A porta em que a interface web do qBittorrent escuta.
+  8118/tcp: >-
+    O proxy pelo túnel WireGuard, que só atende os outros aplicativos deste Home
+    Assistant, então não precisa de porta aqui.

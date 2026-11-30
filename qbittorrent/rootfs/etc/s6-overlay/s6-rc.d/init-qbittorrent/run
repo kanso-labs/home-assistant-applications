@@ -1,0 +1,48 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: qBittorrent
+# Seeds qBittorrent's defaults, and brings up WireGuard when it is on, before
+# qBittorrent starts
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/qbittorrent/settings.sh
+source /usr/lib/qbittorrent/settings.sh
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/qbittorrent/wireguard.sh
+source /usr/lib/qbittorrent/wireguard.sh
+
+readonly save_path='/share/qbittorrent/downloads'
+readonly peer_port=6881
+
+# Two defaults would otherwise be wrong. qBittorrent saves inside the profile
+# directory, which would fill the application's own configuration volume, and
+# it picks a random peer port, which would never match the one declared in
+# config.yaml. Both are seeded on first run only, so a user's own choice is
+# never overwritten.
+if ! bashio::fs.file_exists "${qbt_config}"; then
+  bashio::log.info 'No configuration found, seeding defaults...'
+  mkdir -p "$(dirname "${qbt_config}")"
+  cat > "${qbt_config}" <<CONF
+[BitTorrent]
+Session\\DefaultSavePath=${save_path}
+Session\\Port=${peer_port}
+
+[Preferences]
+WebUI\\Address=*
+WebUI\\Port=8080
+CONF
+fi
+
+mkdir -p "${save_path}"
+
+# With WireGuard off, nothing below touches the network, and qBittorrent's
+# settings are its own, unless WireGuard was on before and changed them.
+if ! bashio::config.true 'wireguard_enabled'; then
+  unbind_qbittorrent
+  exit 0
+fi
+
+wireguard_up
+bind_qbittorrent
+if bashio::config.true 'wireguard_port_forwarding'; then
+  ensure_api_key
+fi

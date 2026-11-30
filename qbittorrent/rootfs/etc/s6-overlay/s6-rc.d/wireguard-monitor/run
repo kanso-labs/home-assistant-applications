@@ -1,0 +1,158 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: qBittorrent
+# Watches the WireGuard tunnel, and keeps the forwarded port, while WireGuard is
+# on
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/qbittorrent/settings.sh
+source /usr/lib/qbittorrent/settings.sh
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/qbittorrent/wireguard.sh
+source /usr/lib/qbittorrent/wireguard.sh
+
+# s6 restarts a service that exits, so with WireGuard off this one stays up and
+# does nothing.
+if ! bashio::config.true 'wireguard_enabled'; then
+  exec sleep infinity
+fi
+
+# How often the tunnel is checked, in seconds. Proton VPN's port mappings last
+# 60 seconds and it asks for them to be renewed within 45.
+readonly interval=30
+# WireGuard shakes hands every two minutes while traffic flows, and the monitor
+# sends some every check, so a handshake older than this means the server has
+# stopped answering.
+readonly stale_after=180
+# The public address is asked for every this many checks, which is every five
+# minutes: it goes to a service outside the tunnel's provider.
+readonly ip_every=10
+
+real_ip="$(cat "${wg_run}/real-ip" 2> /dev/null || true)"
+vpn_ip="$(cat "${wg_run}/vpn-ip" 2> /dev/null || true)"
+forwarding=false
+gateway=''
+if bashio::config.true 'wireguard_port_forwarding'; then
+  forwarding=true
+  # NAT-PMP is asked of the tunnel's DNS server, which is the gateway at the
+  # providers that offer it, Proton VPN's 10.2.0.1 among them.
+  gateway="$(head -n 1 "${wg_run}/probe" 2> /dev/null || true)"
+  if [[ -z "${gateway}" ]]; then
+    bashio::log.warning 'Port forwarding is on, but the tunnel has no IPv4 DNS server to ask for a port, so none is forwarded.'
+    forwarding=false
+  else
+    bashio::log.info "Asking ${gateway} to forward a port, over NAT-PMP"
+  fi
+fi
+
+# Stops the whole application. It is only for a leak, which the firewall should
+# make impossible, so something is badly wrong when it happens.
+stop_application() {
+  bashio::log.fatal "${1}"
+  echo 1 > /run/s6-linux-init-container-results/exitcode
+  exec /run/s6/basedir/bin/halt
+}
+
+# Asks for a port for UDP and TCP, and prints the one the provider gave.
+request_port() {
+  local protocol output port=''
+  for protocol in udp tcp; do
+    output="$(natpmpc -g "${gateway}" -a 1 0 "${protocol}" 60 2>&1 || true)"
+    if [[ "${protocol}" == 'udp' ]]; then
+      port="$(sed -n 's/^Mapped public port \([0-9]*\) protocol UDP.*/\1/p' <<< "${output}")"
+      [[ -n "${port}" ]] || return 1
+    fi
+  done
+  echo "${port}"
+}
+
+# Hands the forwarded port to qBittorrent, and keeps it there if the port is
+# changed back by hand. Fails while qBittorrent is still starting.
+apply_port() {
+  local port="${1}" current
+  current="$(qbt_api app/preferences 2> /dev/null | jq -r '.listen_port' 2> /dev/null || true)"
+  [[ -n "${current}" ]] || return 1
+  [[ "${current}" == "${port}" ]] && return 0
+  qbt_api app/setPreferences \
+    --data-urlencode "json={\"listen_port\":${port},\"upnp\":false}" > /dev/null 2>&1 || return 1
+  mkdir -p "${wg_data}"
+  echo "${port}" > "${wg_data}/forwarded-port"
+  bashio::log.info "The VPN forwards port ${port}, so qBittorrent now listens on it"
+}
+
+trap 'exit 0' TERM
+
+tick=0
+lost_since=0
+last_restart=0
+port=''
+port_failed=false
+apply_failed=false
+while true; do
+  now="$(date +%s)"
+  nudge_tunnel
+  age="$(handshake_age)"
+
+  if [[ "${age}" -gt "${stale_after}" ]]; then
+    if [[ "${lost_since}" -eq 0 ]]; then
+      lost_since="${now}"
+      bashio::log.error "The WireGuard tunnel is down: no handshake with the VPN server for over ${stale_after} seconds. Nothing leaves the container meanwhile, so torrents stall; the tunnel is started over every two minutes until the server answers."
+    fi
+    # Starting the peers over drops whatever state WireGuard held for them,
+    # with the endpoints as the addresses they were first resolved to, since
+    # no name can be resolved without the tunnel.
+    if [[ $((now - last_restart)) -ge 120 ]]; then
+      wg setconf "${wg_interface}" "${wg_run}/peers.conf" 2> /dev/null \
+        || bashio::log.warning 'Could not start the WireGuard peers over'
+      last_restart="${now}"
+    fi
+  else
+    if [[ "${lost_since}" -ne 0 ]]; then
+      bashio::log.info "The WireGuard tunnel is back, after $((now - lost_since)) seconds down"
+      lost_since=0
+      # A provider can forward a different port after a reconnection.
+      port=''
+      tick=0
+    fi
+
+    if [[ $((tick % ip_every)) -eq 0 ]]; then
+      if current_ip="$(public_ip)"; then
+        if [[ -n "${real_ip}" && "${current_ip}" == "${real_ip}" ]]; then
+          stop_application "Traffic is leaving under ${current_ip}, the address it has without the tunnel. qBittorrent is stopped."
+        fi
+        if [[ "${current_ip}" != "${vpn_ip}" ]]; then
+          bashio::log.info "Traffic leaves through the tunnel, under ${current_ip}"
+          vpn_ip="${current_ip}"
+        fi
+      else
+        bashio::log.warning 'Could not find out the public address through the tunnel'
+      fi
+    fi
+
+    if [[ "${forwarding}" == 'true' ]]; then
+      if new_port="$(request_port)"; then
+        if [[ "${port_failed}" == 'true' ]]; then
+          bashio::log.info "${gateway} answers NAT-PMP again"
+        fi
+        port_failed=false
+        if [[ "${new_port}" != "${port}" ]]; then
+          bashio::log.info "${gateway} forwards port ${new_port}"
+          port="${new_port}"
+        fi
+        if apply_port "${port}"; then
+          apply_failed=false
+        elif [[ "${apply_failed}" != 'true' ]]; then
+          apply_failed=true
+          bashio::log.warning "Could not set qBittorrent's listening port yet; trying again every ${interval} seconds"
+        fi
+      elif [[ "${port_failed}" != 'true' ]]; then
+        port_failed=true
+        bashio::log.warning "${gateway} did not answer NAT-PMP, so no port is forwarded. At Proton VPN, the configuration needs NAT-PMP (port forwarding) on, and a server that offers it."
+      fi
+    fi
+    tick=$((tick + 1))
+  fi
+
+  # Waiting on a background sleep lets the stop signal through at once.
+  sleep "${interval}" &
+  wait "$!" || true
+done

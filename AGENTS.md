@@ -33,15 +33,16 @@ There is no `package.json` at the root, so nothing below is a root npm script.
 Everything is run from the repository root; the site's own scripts live in
 `docs/package.json` and are reached with `npm --prefix docs`.
 
-| Task                  | Command                                                                        | Notes                                                                |
-| --------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| Format                | `npx prettier --write .`                                                       | YAML, JSON, Markdown, and the site's TypeScript and CSS              |
-| Check formatting      | `npx prettier --check .`                                                       | `Check formatting` runs this at a pinned version                     |
-| Verify release wiring | `./.github/scripts/verify-release-wiring.sh`                                   | Runs in CI as `Verify release wiring`                                |
-| Verify applications   | `node .github/scripts/verify-applications.mjs`                                 | After `npm --prefix docs ci`; runs in CI as `Verify applications`    |
-| Check shell scripts   | `shellcheck --shell=bash --severity=warning --exclude=SC2154,SC2155 <script>…` | Runs in CI as `Check shell scripts`, at the version `lint.yaml` pins |
-| Build the site        | `./.github/scripts/build-pages.sh`                                             | Assembles `_site/`; nothing is committed                             |
-| Develop the site      | `npm --prefix docs run dev`                                                    | See `docs/README.md`                                                 |
+| Task                   | Command                                                                        | Notes                                                                |
+| ---------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| Format                 | `npx prettier --write .`                                                       | YAML, JSON, Markdown, and the site's TypeScript and CSS              |
+| Check formatting       | `npx prettier --check .`                                                       | `Check formatting` runs this at a pinned version                     |
+| Verify release wiring  | `./.github/scripts/verify-release-wiring.sh`                                   | Runs in CI as `Verify release wiring`                                |
+| Verify applications    | `node .github/scripts/verify-applications.mjs`                                 | After `npm --prefix docs ci`; runs in CI as `Verify applications`    |
+| Check shell scripts    | `shellcheck --shell=bash --severity=warning --exclude=SC2154,SC2155 <script>…` | Runs in CI as `Check shell scripts`, at the version `lint.yaml` pins |
+| Build the site         | `./.github/scripts/build-pages.sh`                                             | Assembles `_site/`; nothing is committed                             |
+| Develop the site       | `npm --prefix docs run dev`                                                    | See `docs/README.md`                                                 |
+| Test qBittorrent's VPN | `./.github/scripts/test-qbittorrent-wireguard.sh <image>`                      | After building the image; runs in CI as `Test the WireGuard tunnel`  |
 
 Building and booting an application image is the other thing worth running by
 hand, and it has its own step under Adding an application.
@@ -115,6 +116,7 @@ The shared rule is the Conventions bullet above; what it looks like here:
 | `Lint`                  | `push`, `pull_request`, `schedule`                      | `lint.yaml`                  |
 | `Release Please`        | `push`, `schedule`, `workflow_dispatch`                 | `release-please.yaml`        |
 | `Renovate command`      | `issue_comment`                                         | `renovate-command.yaml`      |
+| `Test qBittorrent`      | `push`, `pull_request`                                  | `test-qbittorrent.yaml`      |
 | `Upstream changelog`    | `pull_request`                                          | `upstream-changelog.yaml`    |
 
 The leading underscore on a reusable workflow is what separates entry points

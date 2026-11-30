@@ -1,0 +1,51 @@
+name: Test qBittorrent
+
+# Only qBittorrent has a test of its own: its WireGuard tunnel decides what
+# leaves the container, which no build or lint can see. The test boots the image
+# against a throwaway VPN server, so it runs only when the application, the
+# test or this workflow changes.
+on:
+  pull_request:
+    paths:
+      - .github/scripts/test-qbittorrent-wireguard.sh
+      - .github/workflows/test-qbittorrent.yaml
+      - qbittorrent/**
+  push:
+    branches:
+      - main
+    paths:
+      - .github/scripts/test-qbittorrent-wireguard.sh
+      - .github/workflows/test-qbittorrent.yaml
+      - qbittorrent/**
+
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: test-qbittorrent-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  wireguard:
+    name: Test the WireGuard tunnel
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # A container can create a WireGuard interface only once the host's
+      # kernel has the module loaded, as Home Assistant OS loads it on demand.
+      - name: Load the WireGuard module
+        run: sudo modprobe wireguard
+
+      # amd64, the runner's own architecture, since the test boots the image.
+      - name: Build the image
+        run: |
+          docker build --build-arg BUILD_ARCH=amd64 --build-arg BUILD_VERSION=test \
+            -t qbittorrent-test qbittorrent
+
+      - name: Test the tunnel
+        run: ./.github/scripts/test-qbittorrent-wireguard.sh qbittorrent-test
