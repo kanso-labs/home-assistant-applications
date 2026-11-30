@@ -2,7 +2,8 @@
 # shellcheck shell=bash
 # ==============================================================================
 # Kanso Labs Home Assistant Application: Unpackerr
-# Runs nginx, which answers ingress on 8099 and hands it to Unpackerr
+# Runs nginx, which answers ingress on 8099 and Traefik on 5657, and hands both
+# to Unpackerr
 # ==============================================================================
 
 bashio::log.info 'Starting nginx...'

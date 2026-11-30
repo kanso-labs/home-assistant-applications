@@ -11,16 +11,17 @@ ARG BUILD_VERSION=dev
 ARG UNPACKERR_VERSION=1.1.0
 
 # Unpackerr's web interface answers on 5656 for everything on Home Assistant's
-# network, with no URL base, and nginx hands ingress to it there. Environment
-# variables win over unpackerr.conf on every start, and the web interface shows
-# both settings as fixed, so neither can be moved out from under nginx.
+# network, with no URL base, and nginx hands ingress and Traefik to it there,
+# from 8099 and 5657. Environment variables win over unpackerr.conf on every
+# start, and the web interface shows both settings as fixed, so neither can be
+# moved out from under nginx.
 ENV \
   UN_WEBSERVER_LISTEN_ADDR="0.0.0.0:5656" \
   UN_WEBSERVER_URLBASE="/"
 
-# Install requirements for application. nginx is what ingress reaches; the
-# configuration its package ships is replaced by the one in rootfs/, which
-# serves nothing else.
+# Install requirements for application. nginx is what ingress and Traefik
+# reach; the configuration its package ships is replaced by the one in rootfs/,
+# which serves nothing else.
 #
 # 0.16.0 moved the project to GoReleaser, which replaced the bare gzipped
 # binary with a tarball and put the version in the filename. There is no
@@ -57,7 +58,8 @@ COPY rootfs /
 # 8099 for /ws, which nginx passes to Unpackerr on 5656, so both are checked.
 # That is where the web interface opens its websocket, and the one address
 # Unpackerr leaves out of its HTTP log, which records every other request.
-# Asked without a session, Unpackerr answers it with 401, so any answer below
+# Asked without a session, Unpackerr answers it with 401, and with 426 once
+# 127.0.0.1 is trusted, since a plain GET is no websocket, so any answer below
 # 500 counts. nginx answers 502 while Unpackerr is down.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=5 \
   CMD code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/ws)"; \
