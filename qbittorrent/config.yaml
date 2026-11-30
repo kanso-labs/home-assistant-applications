@@ -47,4 +47,4 @@ schema:
   wireguard_proxy: bool
 slug: qbittorrent
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/qbittorrent'
-version: '1.4.1' # x-release-please-version
+version: '1.4.2' # x-release-please-version
