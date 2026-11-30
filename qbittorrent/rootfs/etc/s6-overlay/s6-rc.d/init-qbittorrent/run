@@ -36,13 +36,13 @@ mkdir -p "${save_path}"
 
 # With WireGuard off, nothing below touches the network, and qBittorrent's
 # settings are its own, unless WireGuard was on before and changed them.
-if ! bashio::config.true 'wireguard_enabled'; then
+if ! option_on 'wireguard_enabled'; then
   unbind_qbittorrent
   exit 0
 fi
 
 wireguard_up
 bind_qbittorrent
-if bashio::config.true 'wireguard_port_forwarding'; then
+if option_on 'wireguard_port_forwarding'; then
   ensure_api_key
 fi

@@ -43,6 +43,21 @@ else
   readonly ip_check_urls=('https://api.ipify.org' 'https://icanhazip.com')
 fi
 
+# Whether an option is on. bashio reads the options from the Supervisor and
+# answers "off" when that read fails, which here would start qBittorrent
+# without the tunnel, so anything but a plain true or false stops the service
+# instead. Every option asked about this way has a default, so it is always
+# there to read.
+option_on() {
+  local value
+  value="$(bashio::config "${1}")"
+  case "${value}" in
+    true) return 0 ;;
+    false) return 1 ;;
+    *) bashio::exit.nok "Could not read the ${1} option from the Supervisor, so nothing is started." ;;
+  esac
+}
+
 iptables4() { iptables-nft "$@"; }
 iptables6() { ip6tables-nft "$@"; }
 
@@ -389,7 +404,10 @@ wireguard_up() {
       echo "search ${search[*]}"
     fi
   } > /etc/resolv.conf
-  printf '%s\n' "${nameservers[@]}" | grep -v ':' > "${wg_run}/probe" || true
+  # The first DNS server is what the tunnel is nudged towards, and the first
+  # IPv4 one is where NAT-PMP is asked.
+  echo "${nameservers[0]}" > "${wg_run}/probe"
+  printf '%s\n' "${nameservers[@]}" | grep -v ':' | head -n 1 > "${wg_run}/gateway-natpmp" || true
   bashio::log.info "DNS goes to ${nameservers[*]}, through the tunnel"
 
   # Nothing starts until the tunnel answers.
@@ -455,8 +473,14 @@ bind_qbittorrent() {
 # Puts back what bind_qbittorrent changed. The peer port goes back only when it
 # is still the one the VPN forwarded, so a port chosen by hand meanwhile stays.
 unbind_qbittorrent() {
-  local section key state value forwarded current
+  local section key state value forwarded current created
   [[ -f "${wg_data}/restore" ]] || return 0
+  # The API key goes too if the application made it and it was not replaced
+  # since, as it gives the API without a password.
+  created="$(cat "${wg_data}/api-key" 2> /dev/null || true)"
+  if [[ -n "${created}" && "$(ini_get "${qbt_config}" Preferences 'WebUI\APIKey' || true)" == "${created}" ]]; then
+    ini_unset "${qbt_config}" Preferences 'WebUI\APIKey'
+  fi
   forwarded="$(cat "${wg_data}/forwarded-port" 2> /dev/null || true)"
   while IFS=$'\t' read -r section key state value; do
     if [[ "${key}" == 'Session\Port' ]]; then
@@ -483,5 +507,8 @@ ensure_api_key() {
   fi
   random="$(LC_ALL=C tr -dc 'A-Za-z0-9' < <(head -c 1024 /dev/urandom))"
   ini_set "${qbt_config}" Preferences 'WebUI\APIKey' "qbt_${random:0:28}"
+  # Remembered, so that turning WireGuard off takes away the key it brought.
+  echo "qbt_${random:0:28}" > "${wg_data}/api-key"
+  chmod 600 "${wg_data}/api-key"
   bashio::log.info 'Gave qBittorrent an API key, which the application uses to set the forwarded port'
 }

@@ -9,7 +9,11 @@
 # init-qbittorrent, which runs first.
 bashio::log.info 'Starting qBittorrent...'
 
-exec qbittorrent-nox \
+# The container holds NET_ADMIN for the WireGuard tunnel's routes and firewall,
+# and qBittorrent needs none of it. Dropped from the capabilities it can ever
+# hold, it leaves anything qBittorrent runs, its "Run external program" setting
+# included, unable to take the kill switch down.
+exec setpriv --inh-caps=-net_admin --bounding-set=-net_admin -- qbittorrent-nox \
   --profile=/config \
   --webui-port=8080 \
   --confirm-legal-notice
