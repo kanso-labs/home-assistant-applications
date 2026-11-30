@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1](https://github.com/kanso-labs/home-assistant-applications/compare/qbittorrent-v1.4.0...qbittorrent-v1.4.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **qbittorrent:** make the WireGuard kill switch work on Home Assistant OS ([#1216](https://github.com/kanso-labs/home-assistant-applications/issues/1216)) ([12a880c](https://github.com/kanso-labs/home-assistant-applications/commit/12a880cb4db92aa6f8c34746b5a1b4a34d0bfb68))
+
 ## [1.4.0](https://github.com/kanso-labs/home-assistant-applications/compare/qbittorrent-v1.3.8...qbittorrent-v1.4.0) (2026-11-30)
 
 
