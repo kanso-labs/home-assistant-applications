@@ -160,12 +160,18 @@ below are what the tests prove.
 
 - **qBittorrent does not start until the tunnel is up.** The application brings
   the tunnel up first and waits for the VPN server to answer. If it does not, or
-  the WireGuard file cannot be used, or the application cannot read its own
-  options, it stops with the reason in its log, and qBittorrent never starts. It
-  then asks for the public address traffic leaves under, and stops if that is
-  your own. That check needs an answer from a public address service, with the
-  tunnel and without it, and when one does not come, the log says so and
-  qBittorrent starts behind the kill switch anyway, without the comparison.
+  the WireGuard file cannot be used, or the kill switch cannot be written, it
+  stops with the reason in its log, and qBittorrent never starts. If the
+  application cannot read its own options from Home Assistant, it does what it
+  did the last time it could: it stops if WireGuard was on then, and starts
+  without it, as before WireGuard was an option, if it was off. The one start
+  this cannot cover is the first after turning WireGuard on, should Home
+  Assistant fail to answer just then: the application has not yet seen it on, so
+  it starts without the tunnel, and says so in the log. It then asks for the
+  public address traffic leaves under, and stops if that is your own. That check
+  needs an answer from a public address service, with the tunnel and without it,
+  and when one does not come, the log says so and qBittorrent starts behind the
+  kill switch anyway, without the comparison.
 - **Before the tunnel is up, three things leave the usual way:** the question to
   `api.ipify.org`, or `icanhazip.com` if it does not answer, for your own public
   address, which the monitor compares against later; the DNS lookups of those
@@ -174,14 +180,22 @@ below are what the tests prove.
   address. qBittorrent is not running yet.
 - **Nothing leaves outside the tunnel, in three layers.** qBittorrent's torrent
   traffic is bound to the tunnel's interface, `wg0`, under Tools → Options →
-  Advanced. The container's routing sends every new connection into the tunnel,
-  with nothing behind it but a dead end. And a firewall lets nothing out of Home
+  Advanced. The container's routing sends everything into the tunnel, with
+  nothing behind it but a dead end, except the tunnel's own packets, traffic to
+  Home Assistant's network, and what is sent from the container's own address
+  there, which the firewall then holds. And a firewall lets nothing out of Home
   Assistant's network except the tunnel itself, traffic to Home Assistant and
   the other applications, and replies to connections that came in, such as your
   browser's. The firewall is the layer that holds on its own: the tests break
-  the routing on purpose and check that nothing gets out. qBittorrent runs
-  without the privilege that changes either, so nothing it runs, its **Run
-  external program** setting included, can take them down.
+  the routing on purpose and check that nothing gets out. The firewall is
+  written in native nftables, which Home Assistant OS's kernel has whole, so
+  that it does not depend on the few iptables extensions that kernel carries.
+  qBittorrent runs without the privilege that changes either, so it cannot
+  change them itself. That is not a wall around what it runs, though: it still
+  runs as root, as an application that writes to `/share` and `/media` has to,
+  so a program set under **Run external program** could rewrite one the
+  application runs with that privilege. Set one only if you trust it as you
+  would the application.
 - **If the tunnel goes down, nothing gets out.** Torrents stall rather than
   carry on in the open. A monitor checks the tunnel every 30 seconds, logs when
   the VPN server has stopped answering and when it is back, and starts the
@@ -224,7 +238,9 @@ key, under Tools → Options → WebUI, and creates one when there is none. If y
 regenerate it, the application reads the new one. The key opens the whole API
 without a password, so keep it as you would the password. A key the application
 created is removed again when WireGuard is turned off, unless it was replaced
-meanwhile.
+meanwhile. Version 1.4.0 did not note which key it created, so one made then is
+left in place, and the log says so when WireGuard is turned off: remove it under
+Tools → Options → WebUI if you do not use it.
 
 ### The proxy
 
