@@ -142,6 +142,13 @@ long `auto_delete_every_n_hours`, or `0`, can make it large.
 Updates arrive by updating this application. Only ConvertX's releases are
 offered; its `main` builds never are.
 
+Updating from 0.2.0 signs everyone out once, through ingress and on the
+published port alike. The port's sessions from then were kept to the ingress
+path, which the port no longer serves, and ingress's carry none of the marker it
+now looks for. Sign in again on each. With `allow_unauthenticated` on, each
+starts as a new guest, and the conversion history of the guest before is no
+longer shown.
+
 ## Support
 
 Open an issue on the
