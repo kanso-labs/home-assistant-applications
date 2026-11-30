@@ -12,7 +12,7 @@ source /usr/lib/qbittorrent/wireguard.sh
 
 # s6 restarts a service that exits, so with WireGuard off this one stays up and
 # does nothing.
-if ! option_on 'wireguard_enabled'; then
+if ! tunnel_is_set_up; then
   exec sleep infinity
 fi
 

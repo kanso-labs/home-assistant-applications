@@ -36,7 +36,7 @@ mkdir -p "${save_path}"
 
 # With WireGuard off, nothing below touches the network, and qBittorrent's
 # settings are its own, unless WireGuard was on before and changed them.
-if ! option_on 'wireguard_enabled'; then
+if ! wireguard_wanted; then
   unbind_qbittorrent
   exit 0
 fi

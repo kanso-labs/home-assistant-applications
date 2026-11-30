@@ -23,13 +23,17 @@
 #
 # None of this needs a sysctl, which an application cannot change: /proc/sys is
 # read-only in its container. That is also why wg-quick is not used, since it
-# sets one.
+# sets one, and its rules for that sysctl's sake match and set packet marks
+# through iptables' mark and connmark extensions, which Home Assistant OS's
+# kernel does not reliably have. The marks here need no firewall at all:
+# WireGuard sets its own, and the routing rules read it.
 
 readonly wg_interface='wg0'
 # WireGuard marks its own packets with this, and the routing sends them out of
 # the uplink. 51820 is wg-quick's choice too.
 readonly wg_fwmark=51820
 readonly wg_table=51820
+readonly nft_table='qbittorrent'
 readonly wg_run='/run/wireguard'
 # What the application changed in qBittorrent's settings, and what they were, so
 # that turning WireGuard off puts them back.
@@ -44,7 +48,7 @@ else
 fi
 
 # Whether an option is on. bashio reads the options from the Supervisor and
-# answers "off" when that read fails, which here would start qBittorrent
+# answers "null" when that read fails, which here would start qBittorrent
 # without the tunnel, so anything but a plain true or false stops the service
 # instead. Every option asked about this way has a default, so it is always
 # there to read.
@@ -58,8 +62,37 @@ option_on() {
   esac
 }
 
-iptables4() { iptables-nft "$@"; }
-iptables6() { ip6tables-nft "$@"; }
+# Whether WireGuard is on. The answer the Supervisor last gave is kept in /data,
+# so that when the options cannot be read, the application does what it did
+# the last time it could: an install that never turned WireGuard on starts as
+# it always has, and one that did stops rather than start qBittorrent without
+# the tunnel. 1.4.0 kept no such note, but left its saved settings behind
+# while WireGuard was on, so those count too.
+wireguard_wanted() {
+  local value
+  value="$(bashio::config 'wireguard_enabled')"
+  case "${value}" in
+    true)
+      mkdir -p "${wg_data}"
+      touch "${wg_data}/enabled"
+      return 0
+      ;;
+    false)
+      rm -f "${wg_data}/enabled"
+      return 1
+      ;;
+  esac
+  if [[ -f "${wg_data}/enabled" || -f "${wg_data}/restore" ]]; then
+    bashio::exit.nok 'Could not read the wireguard_enabled option from the Supervisor, and WireGuard was on when it last could, so nothing is started.'
+  fi
+  bashio::log.warning 'Could not read the wireguard_enabled option from the Supervisor. WireGuard was off when it last could, so qBittorrent starts without it.'
+  return 1
+}
+
+# Whether init-qbittorrent brought the tunnel up, which it marks last of all.
+# The services that start after it ask this rather than read the option again,
+# so that they always agree with it.
+tunnel_is_set_up() { [[ -f "${wg_run}/uplink" ]]; }
 
 is_ipv4() { [[ "${1}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]]; }
 is_ipv6() { [[ "${1}" == *:* && "${1}" =~ ^[0-9A-Fa-f:.]+(/[0-9]{1,3})?$ ]]; }
@@ -177,72 +210,100 @@ uplink_addresses() {
     | awk '{ split($4, a, "/"); print a[1] }'
 }
 
-# The kill switch for one family. Rules are added before the policy turns to
-# DROP only because nothing is running yet that could send in between.
+# The kill switch, as one nftables table covering IPv4 and IPv6, loaded in a
+# single transaction, so that there is never a moment with half of it written.
+#
+# It is written in nft's own language rather than through iptables, because
+# every iptables match beyond the plainest goes through nftables' xt
+# compatibility layer and needs the kernel's module for that match. Home
+# Assistant OS builds few of them: its kernel has no xt_multiport, which is
+# what stopped 1.4.0 from starting there, while the kernels Docker Desktop and
+# GitHub's runners bring have them all. Everything below is native nftables:
+# interface names, addresses, ports and nft_ct for the connection state, all
+# of which Home Assistant OS has. The test fails if the table ever holds an xt
+# expression.
 write_firewall() {
-  local family="${1}" uplink="${2}" carried="${3}"
-  local ipt="iptables${family}" network endpoint address port
-  "${ipt}" -F OUTPUT
-  if [[ "${family}" == '4' ]]; then
+  local uplink="${1}" carried4="${2}" carried6="${3}" have_ipv6="${4}"
+  local rules="${wg_run}/firewall.nft" network endpoint address port family
+  {
+    # Creating the table before deleting it lets the delete succeed on the
+    # first start, when there is none yet.
+    echo "table inet ${nft_table}"
+    echo "delete table inet ${nft_table}"
+    echo "table inet ${nft_table} {"
+    echo '  chain output {'
+    echo '    type filter hook output priority filter; policy drop;'
     # Docker's own resolver, which the container's resolv.conf named until
     # now. It listens on the loopback interface, but Docker sends its queries
     # on from the host, outside this firewall, so it is closed outright.
-    "${ipt}" -A OUTPUT -o lo -d 127.0.0.11 -j DROP
-  fi
-  "${ipt}" -A OUTPUT -o lo -j ACCEPT
-  if [[ "${carried}" == 'true' ]]; then
-    "${ipt}" -A OUTPUT -o "${wg_interface}" -j ACCEPT
-  fi
-  while read -r endpoint; do
-    [[ -n "${endpoint}" ]] || continue
-    port="${endpoint##*:}"
-    address="${endpoint%:*}"
-    address="${address#[}"
-    address="${address%]}"
-    if is_ipv4 "${address}"; then
-      [[ "${family}" == '4' ]] || continue
-    elif [[ "${family}" != '6' ]]; then
-      continue
+    echo '    oifname "lo" ip daddr 127.0.0.11 drop'
+    echo '    oifname "lo" accept'
+    if [[ "${carried4}" == 'true' ]]; then
+      echo "    oifname \"${wg_interface}\" meta nfproto ipv4 accept"
     fi
-    "${ipt}" -A OUTPUT -o "${uplink}" -d "${address}" -p udp --dport "${port}" -j ACCEPT
-  done < "${wg_run}/endpoints"
-  # Replies to connections that came in, from the LAN to the web interface or
-  # from Home Assistant through ingress. A connection the container opens
-  # itself is never one of these.
-  "${ipt}" -A OUTPUT -o "${uplink}" -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT
-  # Home Assistant's DNS server is on the internal network, and asking it would
-  # leak every name looked up, so DNS is turned away there before the rest of
-  # that network is let through.
-  "${ipt}" -A OUTPUT -o "${uplink}" -p udp --dport 53 -j DROP
-  "${ipt}" -A OUTPUT -o "${uplink}" -p tcp --dport 53 -j DROP
-  while read -r network; do
-    [[ -n "${network}" ]] || continue
-    "${ipt}" -A OUTPUT -o "${uplink}" -d "${network}" -j ACCEPT
-  done < <(internal_networks "${family}" "${uplink}")
-  if [[ "${family}" == '6' ]]; then
-    # Neighbour discovery, without which IPv6 on the internal network stops.
-    "${ipt}" -A OUTPUT -o "${uplink}" -d fe80::/10 -j ACCEPT
-    "${ipt}" -A OUTPUT -o "${uplink}" -d ff02::/16 -j ACCEPT
-  fi
-  "${ipt}" -P OUTPUT DROP
+    if [[ "${carried6}" == 'true' ]]; then
+      echo "    oifname \"${wg_interface}\" meta nfproto ipv6 accept"
+    fi
+    while read -r endpoint; do
+      [[ -n "${endpoint}" ]] || continue
+      port="${endpoint##*:}"
+      address="${endpoint%:*}"
+      address="${address#[}"
+      address="${address%]}"
+      if is_ipv4 "${address}"; then family='ip'; else family='ip6'; fi
+      echo "    oifname \"${uplink}\" ${family} daddr ${address} udp dport ${port} accept"
+    done < "${wg_run}/endpoints"
+    # Replies to connections that came in, from the LAN to the web interface or
+    # from Home Assistant through ingress. A connection the container opens
+    # itself is never one of these.
+    echo "    oifname \"${uplink}\" ct direction reply ct state established,related accept"
+    # Home Assistant's DNS server is on the internal network, and asking it
+    # would leak every name looked up, so DNS is turned away there before the
+    # rest of that network is let through.
+    echo "    oifname \"${uplink}\" udp dport 53 drop"
+    echo "    oifname \"${uplink}\" tcp dport 53 drop"
+    while read -r network; do
+      [[ -n "${network}" ]] || continue
+      echo "    oifname \"${uplink}\" ip daddr ${network} accept"
+    done < <(internal_networks 4 "${uplink}")
+    if [[ "${have_ipv6}" == 'true' ]]; then
+      while read -r network; do
+        [[ -n "${network}" ]] || continue
+        echo "    oifname \"${uplink}\" ip6 daddr ${network} accept"
+      done < <(internal_networks 6 "${uplink}")
+      # Neighbour discovery, without which IPv6 on the internal network stops.
+      echo "    oifname \"${uplink}\" ip6 daddr { fe80::/10, ff02::/16 } accept"
+    fi
+    echo '  }'
 
-  # The provider's side of the tunnel reaches only the peer port: the web
-  # interface, ingress and the proxy answer on the internal network alone.
-  # Through the uplink, only the internal network and the published web
-  # interface get an answer. A peer still trying the host's own address, from
-  # before WireGuard was on, gets nothing back, not even a refusal.
-  "${ipt}" -F INPUT
-  "${ipt}" -A INPUT -i "${wg_interface}" -p tcp -m multiport --dports 8080,8099,8118 -j DROP
-  "${ipt}" -A INPUT -i "${uplink}" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-  while read -r network; do
-    [[ -n "${network}" ]] || continue
-    "${ipt}" -A INPUT -i "${uplink}" -s "${network}" -j ACCEPT
-  done < <(internal_networks "${family}" "${uplink}")
-  if [[ "${family}" == '6' ]]; then
-    "${ipt}" -A INPUT -i "${uplink}" -s fe80::/10 -j ACCEPT
+    # The provider's side of the tunnel reaches only the peer port: the web
+    # interface, ingress and the proxy answer on the internal network alone.
+    # Through the uplink, only the internal network and the published web
+    # interface get an answer. A peer still trying the host's own address, from
+    # before WireGuard was on, gets nothing back, not even a refusal.
+    echo '  chain input {'
+    echo '    type filter hook input priority filter; policy accept;'
+    echo "    iifname \"${wg_interface}\" tcp dport { 8080, 8099, 8118 } drop"
+    echo "    iifname \"${uplink}\" ct state established,related accept"
+    while read -r network; do
+      [[ -n "${network}" ]] || continue
+      echo "    iifname \"${uplink}\" ip saddr ${network} accept"
+    done < <(internal_networks 4 "${uplink}")
+    if [[ "${have_ipv6}" == 'true' ]]; then
+      while read -r network; do
+        [[ -n "${network}" ]] || continue
+        echo "    iifname \"${uplink}\" ip6 saddr ${network} accept"
+      done < <(internal_networks 6 "${uplink}")
+      echo "    iifname \"${uplink}\" ip6 saddr fe80::/10 accept"
+    fi
+    echo "    iifname \"${uplink}\" tcp dport 8080 accept"
+    echo "    iifname \"${uplink}\" drop"
+    echo '  }'
+    echo '}'
+  } > "${rules}"
+  if ! nft -f "${rules}" 2> "${wg_run}/error"; then
+    bashio::exit.nok "Could not write the kill switch, so nothing is started: $(< "${wg_run}/error")"
   fi
-  "${ipt}" -A INPUT -i "${uplink}" -p tcp --dport 8080 -j ACCEPT
-  "${ipt}" -A INPUT -i "${uplink}" -j DROP
 }
 
 # The routing for one family, as the header describes it.
@@ -342,21 +403,16 @@ wireguard_up() {
     bashio::exit.nok "${source##*/} does not send all IPv4 traffic through the tunnel. Its Address needs an IPv4 address, and its AllowedIPs 0.0.0.0/0."
   fi
 
-  # IPv6 is blocked by the firewall like IPv4. Only a container with no IPv6 at
-  # all can do without ip6tables, as nothing can leak over it there.
-  if iptables6 -S OUTPUT > /dev/null 2>&1; then
+  # IPv6 is blocked by the firewall like IPv4, whenever the container has it
+  # at all. Without it, nothing can leak over it.
+  if [[ -e /proc/net/if_inet6 ]]; then
     have_ipv6=true
-  elif [[ -n "$(ip -6 -o address show scope global 2> /dev/null)" ]]; then
-    bashio::exit.nok 'The container has IPv6 addresses, but ip6tables does not work in it, so IPv6 could not be kept out of the tunnel-less path.'
   elif [[ "${carried6}" == 'true' ]]; then
     bashio::log.warning 'The tunnel carries IPv6, but the container has none, so the tunnel is used for IPv4 alone.'
     carried6=false
   fi
 
-  write_firewall 4 "${uplink}" "${carried4}"
-  if [[ "${have_ipv6}" == 'true' ]]; then
-    write_firewall 6 "${uplink}" "${carried6}"
-  fi
+  write_firewall "${uplink}" "${carried4}" "${carried6}" "${have_ipv6}"
 
   for entry in "${addresses[@]}"; do
     if is_ipv6 "${entry}" && [[ "${carried6}" != 'true' ]]; then
@@ -478,8 +534,13 @@ unbind_qbittorrent() {
   # The API key goes too if the application made it and it was not replaced
   # since, as it gives the API without a password.
   created="$(cat "${wg_data}/api-key" 2> /dev/null || true)"
-  if [[ -n "${created}" && "$(ini_get "${qbt_config}" Preferences 'WebUI\APIKey' || true)" == "${created}" ]]; then
+  current="$(ini_get "${qbt_config}" Preferences 'WebUI\APIKey' || true)"
+  if [[ -n "${created}" && "${current}" == "${created}" ]]; then
     ini_unset "${qbt_config}" Preferences 'WebUI\APIKey'
+  elif [[ -z "${created}" && -n "${current}" ]]; then
+    # 1.4.0 made a key without noting that it had, so one it made cannot be
+    # told from one made by hand, and is left where it is.
+    bashio::log.warning 'qBittorrent has an API key, which opens its API without a password. If it is the one the application made for port forwarding, remove it under Tools, Options, WebUI.'
   fi
   forwarded="$(cat "${wg_data}/forwarded-port" 2> /dev/null || true)"
   while IFS=$'\t' read -r section key state value; do

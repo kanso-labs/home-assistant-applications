@@ -12,7 +12,7 @@ readonly conf='/run/tinyproxy.conf'
 
 # s6 restarts a service that exits, so with the proxy off this one stays up and
 # does nothing.
-if ! option_on 'wireguard_enabled' || ! option_on 'wireguard_proxy'; then
+if ! tunnel_is_set_up || ! option_on 'wireguard_proxy'; then
   exec sleep infinity
 fi
 
