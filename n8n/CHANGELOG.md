@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.14](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.8.13...n8n-v1.8.14) (2026-11-30)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.49.9 ([#1206](https://github.com/kanso-labs/home-assistant-applications/issues/1206)) ([54e5265](https://github.com/kanso-labs/home-assistant-applications/commit/54e5265096705aa5927956c3633e4b36e3d52e2c))
+
+
+### Upstream changes
+
+* **v2.49.9:** [**core:** Ask the caller to reconnect when the OAuth2 refresh token is rejected](https://github.com/n8n-io/n8n/issues/45454) ([54e5265](https://github.com/kanso-labs/home-assistant-applications/commit/54e5265096705aa5927956c3633e4b36e3d52e2c))
+* **v2.49.9:** [**core:** Assign binary data stored before its execution to that execution](https://github.com/n8n-io/n8n/issues/45520) ([54e5265](https://github.com/kanso-labs/home-assistant-applications/commit/54e5265096705aa5927956c3633e4b36e3d52e2c))
+* **v2.49.9:** [**core:** Load rarely used libraries of the expression runtime at their first call](https://github.com/n8n-io/n8n/issues/45603) ([54e5265](https://github.com/kanso-labs/home-assistant-applications/commit/54e5265096705aa5927956c3633e4b36e3d52e2c))
+* **v2.49.9:** [**core:** Stop retrying permanent LLM provider errors](https://github.com/n8n-io/n8n/issues/45465) ([54e5265](https://github.com/kanso-labs/home-assistant-applications/commit/54e5265096705aa5927956c3633e4b36e3d52e2c))
+* **v2.49.9:** [**core:** Store evaluation outputs per test case when Set Outputs uses the default operation](https://github.com/n8n-io/n8n/issues/45650) ([54e5265](https://github.com/kanso-labs/home-assistant-applications/commit/54e5265096705aa5927956c3633e4b36e3d52e2c))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.11.16 ([#1205](https://github.com/kanso-labs/home-assistant-applications/issues/1205)) ([0062042](https://github.com/kanso-labs/home-assistant-applications/commit/0062042db9a54eb0584ea058a1314c1f1f70a81b))
+
 ## [1.8.13](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.8.12...n8n-v1.8.13) (2026-11-29)
 
 

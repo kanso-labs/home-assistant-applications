@@ -6,6 +6,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/unpackerr-v2.1.5...unpackerr-v2.2.0) (2026-11-30)
+
+
+### Features
+
+* update dependency unpackerr/unpackerr to v1.1.0 ([#1207](https://github.com/kanso-labs/home-assistant-applications/issues/1207)) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+
+
+### Upstream changes
+
+* **v1.1.0:** [Add a Deletes Disabled choice to Starr delete delay by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/895) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Add a per-instance Syncthing stall window by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/885) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update alpine:3.24 docker digest to `f59abe6` by renovatebot](https://github.com/Unpackerr/unpackerr/pull/869) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update dependency bootstrap to v5.3.9 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/878) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update dependency jsdom to v31.0.1 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/881) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update dependency svelte-check to v4.7.8 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/853) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update dependency svelte-sonner to v1.2.3 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/855) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update dependency tsconfig/svelte to v5.0.9 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/877) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update dependency types/node to v26.6.6 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/850) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [chore(deps): update docker/login-action action to v4.8.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/860) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Extract Syncthing archives that arrive after the first extract by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/887) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Fix plain-HTTP login hashing taking minutes by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/894) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix: disable Multipath TCP listeners by default by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/844) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix: wait for Syncthing to deliver the whole download before extracting by m47een](https://github.com/Unpackerr/unpackerr/pull/857) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix(deps): update module code.cloudfoundry.org/bytefmt to v0.97.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/856) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix(deps): update module code.cloudfoundry.org/bytefmt to v0.98.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/872) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix(deps): update module github.com/dromara/carbon/v2 to v2.7.1 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/862) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix(deps): update module github.com/spf13/pflag to v1.1.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/863) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix(deps): update module golang.org/x/crypto to v0.59.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/875) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix(deps): update module golang.org/x/mod to v0.43.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/871) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [fix(deps): update module golang.org/x/sys to v0.50.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/864) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Leave .img packed when extract_isos is off by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/880) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Let a command hook hold a Starr download until it is ready by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/888) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Look up echo on PATH in command-hook tests by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/886) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Remove the general delete delay by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/896) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Run the dashboard browser test in integration CI by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/910) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Skip Imported when delete delay is disabled by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/897) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update actions/setup-go action to v7.1.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/898) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update dependency rapidoc to v14.2.1 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/905) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update dependency svelte to v5.59.2 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/907) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update dependency sveltejs/vite-plugin-svelte to v7.3.2 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/906) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update dependency sveltestrap/sveltestrap to v7.2.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/908) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update dependency vite to v8.4.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/909) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update dependency vitest to v5.1.1 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/899) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update docker/dockerfile:1 Docker digest to `572cebb` by renovatebot](https://github.com/Unpackerr/unpackerr/pull/902) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Update golang:1.27-alpine Docker digest to `70bd7dd` by renovatebot](https://github.com/Unpackerr/unpackerr/pull/889) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** [Wait for an incomplete Syncthing archive set by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/884) ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** `.img` is treated as a disc image. A folder search treats a .img as an ISO only when the file has an ISO 9660 or UDF signature. `extract_isos = false` leaves both `.iso` and `.img` packed. Turn `extr… ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** A missing RAR or 7z volume is retryable. An incomplete set is reported as a missing volume. It is no longer turned into a final ratio-cap failure. Unpackerr can extract it once the rest of the set ar… ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** Linux listeners no longer turn on Multipath TCP. Go 1.27 was opening them that way, which is the socket type used by CVE-2026-98432. ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** Login over plain HTTP no longer spends minutes hashing the password. The hash is unchanged. ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** One top-level folder is removed. When an archive contains a single root folder, the files land in the download folder instead of inside that extra directory. Folder modification times are applied aft… ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** Sparse extracts. Long runs of zeros in an extracted file are written as holes, so a disc image uses less disk space. ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** The Docker container image declares port 5656, the default web UI port. ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+* **v1.1.0:** UDF volume names and timestamps. Labels whose length byte runs past the field still read. Timestamps use the time zone stored on the disc. ([24fcc22](https://github.com/kanso-labs/home-assistant-applications/commit/24fcc223aa79592a4693f5032f43e6ad598f4aae))
+
 ## [2.1.5](https://github.com/kanso-labs/home-assistant-applications/compare/unpackerr-v2.1.4...unpackerr-v2.1.5) (2026-11-25)
 
 
