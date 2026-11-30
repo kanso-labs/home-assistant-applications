@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0](https://github.com/kanso-labs/home-assistant-applications/compare/qbittorrent-v1.3.8...qbittorrent-v1.4.0) (2026-11-30)
+
+
+### Features
+
+* **qbittorrent:** add an optional WireGuard VPN with a kill switch ([#1214](https://github.com/kanso-labs/home-assistant-applications/issues/1214)) ([3e5d3a5](https://github.com/kanso-labs/home-assistant-applications/commit/3e5d3a5a6cd028c978eb80b53f71a1f0231c0a54))
+
 ## [1.3.8](https://github.com/kanso-labs/home-assistant-applications/compare/qbittorrent-v1.3.7...qbittorrent-v1.3.8) (2026-11-25)
 
 
