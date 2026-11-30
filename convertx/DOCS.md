@@ -76,29 +76,27 @@ redirects and its scripts in full, from the root. What it can do is serve under
 a fixed path of its own, so it serves under the ingress path itself, which
 Supervisor keeps for as long as the application is installed. nginx answers
 ingress on port 3001, inside the application only, and puts the path back on
-each request. Nothing in a page is rewritten, so an update to ConvertX cannot
-break ingress by changing one.
+each request. Nothing ingress serves is rewritten.
 
 Three things follow from that:
 
-- **The published port serves ConvertX under the ingress path too.** Opening
-  `http://homeassistant.local:3000` takes the browser to
-  `http://homeassistant.local:3000/api/hassio_ingress/<token>/`, and a reverse
-  proxy in front of port 3000 shows the same path. The address is the price of
-  one ConvertX serving both, and the token in it grants nothing: ingress itself
-  still needs a Home Assistant session.
-- **Reinstalling the application changes the path**, since Supervisor gives a
-  fresh installation a fresh token. A bookmark to the old one on port 3000 then
-  stops working, while the bare `http://homeassistant.local:3000` keeps leading
-  to the new one.
+- **The published port serves ConvertX at its root**, as
+  `http://homeassistant.local:3000/`, and a reverse proxy in front of it serves
+  it at the root of its own address. nginx adds the ingress path to each request
+  on the way to ConvertX and takes it out of the pages and redirects that come
+  back, so the path never shows on the port. A bookmark from 0.2.0 and before,
+  when the port served under the ingress path, is sent to the same page at the
+  root.
 - **ConvertX's own sign-in still applies inside ingress**, after Home
   Assistant's. Its session cookies are kept to the ingress path rather than the
-  whole of Home Assistant's site. When Home Assistant and the published port
-  share a hostname, as `homeassistant.local:8123` and `:3000` do, a browser
-  shares cookies between them, so signing in or out through one does the same
-  through the other. nginx forwards only ConvertX's own cookies to it, and of
-  those only ConvertX's copy, should another application on the same hostname
-  use the same names.
+  whole of Home Assistant's site, and nginx forwards only ConvertX's own cookies
+  to it, so Home Assistant's stay behind.
+- **Ingress and the published port keep separate sessions.** Signing in or out
+  through one leaves the other as it was, and with `allow_unauthenticated` on,
+  each has a conversion history of its own. When Home Assistant and the
+  published port share a hostname, as `homeassistant.local:8123` and `:3000` do,
+  a browser sends the port's cookies to ingress too, and nginx keeps ingress to
+  its own.
 
 ConvertX marks its session cookie as HTTPS-only exactly when the browser reached
 it over HTTPS, as Home Assistant and a reverse proxy in front of port 3000
