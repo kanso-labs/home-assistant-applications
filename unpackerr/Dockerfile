@@ -11,16 +11,17 @@ ARG BUILD_VERSION=dev
 ARG UNPACKERR_VERSION=1.1.0
 
 # Unpackerr's web interface answers on 5656 for everything on Home Assistant's
-# network, with no URL base, and nginx hands ingress to it there. Environment
+# network, with no URL base, and nginx hands ingress and Traefik to it there,
+# from 8099 and 5657. Environment
 # variables win over unpackerr.conf on every start, and the web interface shows
 # both settings as fixed, so neither can be moved out from under nginx.
 ENV \
   UN_WEBSERVER_LISTEN_ADDR="0.0.0.0:5656" \
   UN_WEBSERVER_URLBASE="/"
 
-# Install requirements for application. nginx is what ingress reaches; the
-# configuration its package ships is replaced by the one in rootfs/, which
-# serves nothing else.
+# Install requirements for application. nginx is what ingress and Traefik
+# reach; the configuration its package ships is replaced by the one in rootfs/,
+# which serves nothing else.
 #
 # 0.16.0 moved the project to GoReleaser, which replaced the bare gzipped
 # binary with a tarball and put the version in the filename. There is no

@@ -6,8 +6,12 @@ description:
   Radarr and Sonarr are waiting on, unpacks archives in place, and cleans up
   once they have been imported.
 image: 'ghcr.io/kanso-labs/home-assistant-application-unpackerr'
-# nginx answers ingress on 8099, the default ingress_port, and hands it to
-# Unpackerr on 5656, see DOCS.md.
+# nginx answers ingress on 8099, the default ingress_port, and Traefik on 5657,
+# and hands both to Unpackerr on 5656, see DOCS.md.
+#
+# No port is declared, not even as null. Once Unpackerr trusts nginx, 5657
+# needs no password, so it is for Home Assistant's internal network alone, and
+# a port left out cannot be opened on the host from the Network tab.
 ingress: true
 init: false
 map:
