@@ -56,23 +56,30 @@ The application publishes no port, so nothing outside Home Assistant reaches
 Unpackerr except through ingress or a proxy on Home Assistant's internal
 network. There it answers on two:
 
-| Address                          | For                                      | Who is let in                             |
-| -------------------------------- | ---------------------------------------- | ----------------------------------------- |
-| `http://2dd33fbd-unpackerr:5656` | Prometheus, scripts, anything with a key | A password or one of Unpackerr's API keys |
-| `http://2dd33fbd-unpackerr:5657` | Traefik, with Authentik in front of it   | Anyone, once Unpackerr trusts nginx       |
+| Address                          | For                                      | Who is let in                                          |
+| -------------------------------- | ---------------------------------------- | ------------------------------------------------------ |
+| `http://2dd33fbd-unpackerr:5656` | Prometheus, scripts, anything with a key | A password or one of Unpackerr's API keys              |
+| `http://2dd33fbd-unpackerr:5657` | Traefik, with Authentik in front of it   | Everyone on the internal network, with Signing in once |
 
 5656 is Unpackerr itself, with nothing in front of it. 5657 is nginx, which
-hands every request to 5656 from 127.0.0.1, exactly as it does for ingress. So
-once `127.0.0.1/32` is under **Upstreams**, as Signing in once below sets it up,
-Unpackerr lets in whatever reaches 5657 without asking for a password.
+answers only Home Assistant's internal network and hands every request to 5656
+from 127.0.0.1, exactly as it does for ingress. Until Signing in once below is
+set up, that changes nothing, and 5657 asks for Unpackerr's password as 5656
+does. Once it is, Unpackerr lets in whatever reaches 5657, as an administrator
+and without a password.
 
-**That makes 5657 open to every application on this Home Assistant**, and the
-only sign-in in front of it is whatever the proxy routed to it asks for. Point
-Traefik at 5657 only through a route that carries Authentik's middleware, and
-point everything else at 5656. Unpackerr cannot be told to trust Traefik alone,
-because Supervisor gives each application an address that can change on any
-restart, and trusting the whole network would let every application into 5656 as
-well.
+**That makes 5657 open to every application on this Home Assistant**, and to
+Home Assistant itself, and the only sign-in in front of it is whatever the proxy
+routed to it asks for. It also gives each of them Unpackerr's admin API key,
+which the web interface fetches on every visit and which works on 5656 too.
+Point Traefik at 5657 only through a route that carries Authentik's middleware,
+and leave this off if an application you do not trust runs on the same Home
+Assistant. Unpackerr cannot be told to trust Traefik alone, because Supervisor
+gives each application an address that can change on any restart.
+
+**Proxy header** authentication, under Configuration → Trust, does not narrow
+that. nginx passes on every header it is sent, so an application calling 5657
+directly can name itself whatever user and groups it likes.
 
 Neither port can be opened on the host from the **Network** tab, because the
 application does not declare them. That is deliberate for 5657, which would
@@ -93,16 +100,19 @@ trust nginx:
    current password, and save. Neither step needs a restart.
 
 **No authentication** can only be chosen from an address listed under Upstreams,
-so that the page choosing it is not locked out. Through ingress that address is
-nginx's, 127.0.0.1, so with this setting ingress and 5657 need no second
-sign-in, and everything else on Home Assistant's network, which reaches 5656
-from its own address, is turned away unless it sends one of Unpackerr's API
-keys. There is no password left to sign in with, so a browser at 5656 gets 401.
-Radarr and Sonarr are unaffected: Unpackerr calls them, never the other way
-round.
+so that the page choosing it is not locked out. Ingress and 5657 both reach
+Unpackerr from nginx, at 127.0.0.1, so with this setting neither asks for a
+second sign-in. Callers of 5656 reach it from their own address and still need
+one of Unpackerr's API keys, and since there is no password left to sign in
+with, a browser there gets 401. Radarr and Sonarr are unaffected: Unpackerr
+calls them, never the other way round.
 
-Set **Authentication** back to a password to undo it, from ingress, before
-taking `127.0.0.1/32` out of Upstreams.
+To undo it, set **Authentication** back to a password from ingress, then take
+`127.0.0.1/32` out of Upstreams. The admin API key has been handed to whatever
+reached 5657 in the meantime, so replace it too: delete the `api_keys` entry
+with the `admin` role from `unpackerr.conf` and restart, and Unpackerr makes a
+new one on that start. Anything else using the old key, such as Prometheus,
+needs the new one.
 
 ## Behind Traefik and Authentik
 
@@ -111,12 +121,14 @@ through Traefik:
 
 1. In Authentik, create a proxy provider in **Forward auth (single
    application)** mode with Unpackerr's address as its external host, such as
-   `http://unpackerr.local`, an application using it, and add the provider to
-   the outpost Traefik's middleware calls.
+   `http://unpackerr.local`, and an application using it, and add the
+   application to the outpost Traefik's middleware calls.
 2. In the Traefik application, add a route for that host name, forwarding to
    `http://2dd33fbd-unpackerr:5657`, with your Authentik middleware under
    **Middlewares**. The Traefik application's documentation shows that
-   middleware.
+   middleware, and links Authentik's guide for the route to
+   `/outpost.goauthentik.io/` that single-application mode also needs, if your
+   setup does not already send that path to Authentik for every host name.
 
 ## Configuration
 
