@@ -59,10 +59,11 @@ inside the image, where the next restart removed them, so reinstall any you
 added before this update.
 
 Turn on **Watchdog** on the application's Info tab to have Home Assistant
-restart NZBGet when it stops answering, not only when it exits. The image asks
-NZBGet for its web interface every 30 seconds, and any answer passes, even one
-asking for the password, so only five requests in a row that go unanswered count
-as a hang. It is off by default.
+restart NZBGet when it stops answering, not only when it exits. Every 30 seconds
+the image asks for NZBGet's web interface through nginx on 6790, which passes
+the request on to 6789, and any answer passes, even one asking for the password.
+Five failures in a row count as a hang, whether nothing answers or nginx answers
+that NZBGet is not there. It is off by default.
 
 ## Ingress
 
@@ -113,29 +114,19 @@ Home Assistant session in a browser. They still work on the published port.
 
 ## Ports
 
-| Address                       | For                                                             | Who is let in                                           |
-| ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
-| port 6789 on the host         | Your browser at home, phone apps                                | NZBGet's password                                       |
-| `http://2dd33fbd-nzbget:6789` | Sonarr, Radarr, Prowlarr, Home Assistant's integration, ingress | NZBGet's password, or an address under **AuthorizedIP** |
-| `http://2dd33fbd-nzbget:6790` | Traefik, with Authentik in front of it                          | Everyone on Home Assistant's internal network           |
+| Address                       | For                                                             | Who is let in                                            |
+| ----------------------------- | --------------------------------------------------------------- | -------------------------------------------------------- |
+| port 6789 on the host         | Your browser at home, phone apps                                | NZBGet's password                                        |
+| `http://2dd33fbd-nzbget:6789` | Sonarr, Radarr, Prowlarr, Home Assistant's integration, ingress | NZBGet's password, or an address under **AuthorizedIP**  |
+| `http://2dd33fbd-nzbget:6790` | Traefik, with Authentik in front of it                          | NZBGet's password, until Signing in once below is set up |
 
 6789 is NZBGet itself, with nothing in front of it, and is the only port the
 application publishes. You can close it under **Network**, and the other
 applications still reach it at `http://2dd33fbd-nzbget:6789`. 6790 is nginx,
 which answers only Home Assistant's internal network and hands every request to
-6789 from 127.0.0.1. The configuration NZBGet ships lists 127.0.0.1 under
-**AuthorizedIP**, so NZBGet lets whatever reaches 6790 in as its administrator,
-without a password.
-
-**That makes 6790 open to every application on this Home Assistant**, and to
-Home Assistant itself, and the only sign-in in front of it is whatever the proxy
-routed to it asks for. Each of them can read NZBGet's settings through it, the
-news server and web interface passwords included. Point Traefik at 6790 only
-through a route that carries Authentik's middleware, and take `127.0.0.1` out of
-**AuthorizedIP** if an application you do not trust runs on the same Home
-Assistant. 6790 then asks for NZBGet's password like 6789 does. NZBGet cannot be
-told to trust Traefik alone, because Supervisor gives each application an
-address that can change on any restart.
+6789 from 127.0.0.2, an address of the container's own that nothing else calls
+from. Until Signing in once below is set up, that changes nothing, and 6790 asks
+for NZBGet's password as 6789 does.
 
 6790 cannot be opened on the host from the **Network** tab, because the
 application does not declare it. That is deliberate, since it would otherwise
@@ -145,10 +136,32 @@ put a password-less NZBGet on your network.
 address in the README. Added any other way, it is the part before the dash in
 the **Hostname** on this application's **Info** tab.
 
+## Signing in once
+
+To have Authentik's sign-in be the only one through Traefik, let NZBGet trust
+nginx: add `127.0.0.2` to **AuthorizedIP** under Settings, then Security, such
+as `127.0.0.1,127.0.0.2`, and save. NZBGet matches it against the address the
+connection comes from, never a header, and only nginx calls from 127.0.0.2, so
+6789 still asks everything else for the password.
+
+**That makes 6790 open to every application on this Home Assistant**, and to
+Home Assistant itself, and the only sign-in in front of it is whatever the proxy
+routed to it asks for. Each of them is let in as NZBGet's administrator, which
+can read its settings, the news server and web interface passwords included, and
+change any of them. That includes the unpack commands and extension scripts
+NZBGet runs, so it amounts to running commands in this application, which can
+write to `/config`, `/media` and `/share`. Point Traefik at 6790 only through a
+route that carries Authentik's middleware, and leave this off if an application
+you do not trust runs on the same Home Assistant. NZBGet cannot be told to trust
+Traefik alone, because Supervisor gives each application an address that can
+change on any restart.
+
+To undo it, take `127.0.0.2` out of **AuthorizedIP** again.
+
 ## Behind Traefik and Authentik
 
-Through 6790, Authentik's sign-in is the only one a browser sees through
-Traefik:
+With Signing in once set up, Authentik's sign-in is the only one a browser sees
+through Traefik:
 
 1. In Authentik, create a proxy provider in **Forward auth (single
    application)** mode with NZBGet's address as its external host, such as
@@ -161,7 +174,7 @@ Traefik:
    `/outpost.goauthentik.io/` that single-application mode also needs, if your
    setup does not already send that path to Authentik for every host name.
 
-A route to 6789 still works, and NZBGet then asks for its own password after
+Without it, the route still works, and NZBGet asks for its own password after
 Authentik's.
 
 ## Storage

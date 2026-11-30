@@ -71,13 +71,12 @@ COPY rootfs /
 # and with the watchdog on, restarts it when the check fails. Ingress and the
 # published port both reach NZBGet on 6789 with nothing in between, and Traefik
 # reaches it through nginx on 6790, so the check asks 6790, which passes it on
-# to 6789, and both are covered. nginx answers 502 while NZBGet is down, so any
-# answer below 500 counts. The configuration NZBGet ships lets 127.0.0.1 in
-# without a password, under AuthorizedIP, which is the address nginx calls from,
-# but a user can take it out. NZBGet then answers 401 to every page asked for
-# without the password, and that counts as the server being up too. A 401 to a
-# request that sent no password is not logged. The start period leaves room for
-# the queue an older installation moves once, before NZBGet listens.
+# to 6789, and nginx and NZBGet must both answer. nginx answers 502 while NZBGet
+# is down, so any answer below 500 counts. nginx calls NZBGet from 127.0.0.2,
+# which NZBGet asks for its password unless a user has trusted it under
+# AuthorizedIP, so a 401 counts as the server being up too. A 401 to a request
+# that sent no password is not logged. The start period leaves room for the
+# queue an older installation moves once, before NZBGet listens.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=5 \
   CMD code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:6790/)"; \
     case "${code}" in [234]??) exit 0 ;; esac; exit 1
