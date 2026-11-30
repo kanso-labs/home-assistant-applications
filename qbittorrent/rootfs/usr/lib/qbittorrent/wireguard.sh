@@ -38,6 +38,9 @@ readonly wg_run='/run/wireguard'
 # What the application changed in qBittorrent's settings, and what they were, so
 # that turning WireGuard off puts them back.
 readonly wg_data='/data/wireguard'
+# Whether WireGuard was on the last time the options could be read, true or
+# false. It lives outside wg_data, which turning WireGuard off removes.
+readonly wg_last_state='/data/wireguard_enabled'
 
 # Where the public address is asked for. The tests point this at a server of
 # their own.
@@ -47,46 +50,66 @@ else
   readonly ip_check_urls=('https://api.ipify.org' 'https://icanhazip.com')
 fi
 
-# Whether an option is on. bashio reads the options from the Supervisor and
-# answers "null" when that read fails, which here would start qBittorrent
-# without the tunnel, so anything but a plain true or false stops the service
-# instead. Every option asked about this way has a default, so it is always
-# there to read.
-option_on() {
+# The options as the Supervisor validated them, defaults filled in. It writes
+# this file before every start of the container, so it holds the same answer
+# its API would.
+readonly options_file='/data/options.json'
+
+# Prints an option, true or false, or nothing when it cannot be read. bashio
+# reads the options from the Supervisor's API and answers "null" when that read
+# fails, or fails outright when it cannot reach the Supervisor at all, so the
+# file the Supervisor wrote before this start is asked next.
+read_option() {
   local value
-  value="$(bashio::config "${1}")"
-  case "${value}" in
+  value="$(bashio::config "${1}" || true)"
+  if [[ "${value}" != true && "${value}" != false ]]; then
+    value="$(jq -r --arg key "${1}" \
+      '.[$key] | if type == "boolean" then tostring else empty end' \
+      "${options_file}" 2> /dev/null || true)"
+  fi
+  if [[ "${value}" == true || "${value}" == false ]]; then
+    echo "${value}"
+  fi
+}
+
+# Whether an option is on. One that cannot be read either way would start
+# qBittorrent without what it asks for, so anything but a plain true or false
+# stops the service instead. Every option asked about this way has a default,
+# so it is always there to read.
+option_on() {
+  case "$(read_option "${1}")" in
     true) return 0 ;;
     false) return 1 ;;
-    *) bashio::exit.nok "Could not read the ${1} option from the Supervisor, so nothing is started." ;;
+    *) bashio::exit.nok "Could not read the ${1} option from the Supervisor or ${options_file}, so nothing is started." ;;
   esac
 }
 
-# Whether WireGuard is on. The answer the Supervisor last gave is kept in /data,
-# so that when the options cannot be read, the application does what it did
-# the last time it could: an install that never turned WireGuard on starts as
-# it always has, and one that did stops rather than start qBittorrent without
-# the tunnel. 1.4.0 kept no such note, but left its saved settings behind
-# while WireGuard was on, so those count too.
+# Whether WireGuard is on. The answer last read is kept in /data, so that when
+# neither the Supervisor nor its file can be read, the application does what it
+# did the last time it could: one that had WireGuard off starts as it always
+# has, and one that had it on stops rather than start qBittorrent without the
+# tunnel. 1.4.0 kept no such note, but left its saved settings behind while
+# WireGuard was on, so those count too. With no note at all, nothing says the
+# tunnel is not wanted, so nothing starts.
 wireguard_wanted() {
-  local value
-  value="$(bashio::config 'wireguard_enabled')"
-  case "${value}" in
-    true)
-      mkdir -p "${wg_data}"
-      touch "${wg_data}/enabled"
-      return 0
-      ;;
-    false)
-      rm -f "${wg_data}/enabled"
-      return 1
-      ;;
-  esac
-  if [[ -f "${wg_data}/enabled" || -f "${wg_data}/restore" ]]; then
-    bashio::exit.nok 'Could not read the wireguard_enabled option from the Supervisor, and WireGuard was on when it last could, so nothing is started.'
+  local value last=''
+  value="$(read_option 'wireguard_enabled')"
+  if [[ -n "${value}" ]]; then
+    echo "${value}" > "${wg_last_state}"
+    [[ "${value}" == true ]]
+    return
   fi
-  bashio::log.warning 'Could not read the wireguard_enabled option from the Supervisor. WireGuard was off when it last could, so qBittorrent starts without it.'
-  return 1
+  if [[ -f "${wg_last_state}" ]]; then
+    last="$(< "${wg_last_state}")"
+  fi
+  if [[ "${last}" == true || -f "${wg_data}/restore" ]]; then
+    bashio::exit.nok "Could not read the wireguard_enabled option from the Supervisor or ${options_file}, and WireGuard was on when it last could, so nothing is started."
+  fi
+  if [[ "${last}" == false ]]; then
+    bashio::log.warning "Could not read the wireguard_enabled option from the Supervisor or ${options_file}. WireGuard was off when it last could, so qBittorrent starts without it."
+    return 1
+  fi
+  bashio::exit.nok "Could not read the wireguard_enabled option from the Supervisor or ${options_file}, and it has never been read before, so nothing is started."
 }
 
 # Whether init-qbittorrent brought the tunnel up, which it marks last of all.

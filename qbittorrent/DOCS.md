@@ -161,17 +161,16 @@ below are what the tests prove.
 - **qBittorrent does not start until the tunnel is up.** The application brings
   the tunnel up first and waits for the VPN server to answer. If it does not, or
   the WireGuard file cannot be used, or the kill switch cannot be written, it
-  stops with the reason in its log, and qBittorrent never starts. If the
-  application cannot read its own options from Home Assistant, it does what it
-  did the last time it could: it stops if WireGuard was on then, and starts
-  without it, as before WireGuard was an option, if it was off. The one start
-  this cannot cover is the first after turning WireGuard on, should Home
-  Assistant fail to answer just then: the application has not yet seen it on, so
-  it starts without the tunnel, and says so in the log. It then asks for the
-  public address traffic leaves under, and stops if that is your own. That check
-  needs an answer from a public address service, with the tunnel and without it,
-  and when one does not come, the log says so and qBittorrent starts behind the
-  kill switch anyway, without the comparison.
+  stops with the reason in its log, and qBittorrent never starts. If Home
+  Assistant does not answer when the application asks for its options, it reads
+  the copy Home Assistant writes before every start instead. If it cannot read
+  that either, it does what it did the last time it could: it stops if WireGuard
+  was on then, and starts without it, as before WireGuard was an option, if it
+  was off. If it has never read them, it stops. It then asks for the public
+  address traffic leaves under, and stops if that is your own. That check needs
+  an answer from a public address service, with the tunnel and without it, and
+  when one does not come, the log says so and qBittorrent starts behind the kill
+  switch anyway, without the comparison.
 - **Before the tunnel is up, three things leave the usual way:** the question to
   `api.ipify.org`, or `icanhazip.com` if it does not answer, for your own public
   address, which the monitor compares against later; the DNS lookups of those
@@ -295,12 +294,12 @@ asked, so `wireguard_dns` stays empty.
 
 ## Storage
 
-| Path      | Access     | Holds                                                                    |
-| --------- | ---------- | ------------------------------------------------------------------------ |
-| `/config` | read/write | The qBittorrent configuration and state, and your WireGuard file         |
-| `/data`   | read/write | With WireGuard on, the qBittorrent settings it changed, to put them back |
-| `/media`  | read/write | Your media library                                                       |
-| `/share`  | read/write | Downloads, under `qbittorrent/downloads`                                 |
+| Path      | Access     | Holds                                                                                            |
+| --------- | ---------- | ------------------------------------------------------------------------------------------------ |
+| `/config` | read/write | The qBittorrent configuration and state, and your WireGuard file                                 |
+| `/data`   | read/write | Whether WireGuard was on, and while it is, the qBittorrent settings it changed, to put them back |
+| `/media`  | read/write | Your media library                                                                               |
+| `/share`  | read/write | Downloads, under `qbittorrent/downloads`                                                         |
 
 Downloads still land in `/share` by default, and letting Radarr and Sonarr file
 them into `/media` remains the tidier arrangement. `/media` is mapped so that

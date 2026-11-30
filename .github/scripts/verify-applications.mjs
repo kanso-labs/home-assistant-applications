@@ -129,7 +129,6 @@ const haosTargets = [
   'DROP',
   'MASQUERADE',
   'NETMAP',
-  'QUEUE',
   'REDIRECT',
   'RETURN',
   'SNAT',
