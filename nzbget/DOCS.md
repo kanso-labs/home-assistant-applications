@@ -86,11 +86,12 @@ no URL base to set. Three things follow:
   through ingress into one NZBGet refuses, so the image switches the page to the
   list NZBGet uses in its own debug builds. The files are the same, each fetched
   on its own, and the port serves the same page.
-- **NZBGet still asks for its own password inside ingress.** Home Assistant's
-  sign-in tells NZBGet nothing. A new install shows NZBGet's form, as in First
-  login. An installation from before ingress keeps the browser's own password
-  dialog, because seeded settings are never rewritten; set **FormAuth** to `yes`
-  under Settings, then Security, to have the form instead.
+- **NZBGet still asks for its own password inside ingress**, unless it is set up
+  to trust ingress as described below. Home Assistant's sign-in tells NZBGet
+  nothing. A new install shows NZBGet's form, as in First login. An installation
+  from before ingress keeps the browser's own password dialog, because seeded
+  settings are never rewritten; set **FormAuth** to `yes` under Settings, then
+  Security, to have the form instead.
 - **Only the way NZBGet asks changes with FormAuth, not what it accepts.** The
   password is checked the same way either way. Sonarr, Radarr, Prowlarr and the
   integration send theirs with every request, unasked, so they do not notice.
@@ -101,13 +102,67 @@ no URL base to set. Three things follow:
 
 To skip NZBGet's sign-in inside ingress, since Home Assistant has already asked
 for one, add Supervisor's address to **AuthorizedIP** under Settings, then
-Security, making it `127.0.0.1,172.30.32.2`. Supervisor sends every ingress
-request from that address, while the published port's callers come from
+Security, making it `127.0.0.1,172.30.32.2`. NZBGet matches it against the
+address the connection comes from, never a header. Supervisor sends every
+ingress request from that address, while the published port's callers come from
 elsewhere and still need the password. It is a choice to trust Home Assistant's
 sign-in in place of NZBGet's, so it is left to you.
 
 Phone apps such as nzb360 and LunaSea cannot use ingress, because it needs a
 Home Assistant session in a browser. They still work on the published port.
+
+## Ports
+
+| Address                       | For                                                             | Who is let in                                           |
+| ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
+| port 6789 on the host         | Your browser at home, phone apps                                | NZBGet's password                                       |
+| `http://2dd33fbd-nzbget:6789` | Sonarr, Radarr, Prowlarr, Home Assistant's integration, ingress | NZBGet's password, or an address under **AuthorizedIP** |
+| `http://2dd33fbd-nzbget:6790` | Traefik, with Authentik in front of it                          | Everyone on Home Assistant's internal network           |
+
+6789 is NZBGet itself, with nothing in front of it, and is the only port the
+application publishes. You can close it under **Network**, and the other
+applications still reach it at `http://2dd33fbd-nzbget:6789`. 6790 is nginx,
+which answers only Home Assistant's internal network and hands every request to
+6789 from 127.0.0.1. The configuration NZBGet ships lists 127.0.0.1 under
+**AuthorizedIP**, so NZBGet lets whatever reaches 6790 in as its administrator,
+without a password.
+
+**That makes 6790 open to every application on this Home Assistant**, and to
+Home Assistant itself, and the only sign-in in front of it is whatever the proxy
+routed to it asks for. Each of them can read NZBGet's settings through it, the
+news server and web interface passwords included. Point Traefik at 6790 only
+through a route that carries Authentik's middleware, and take `127.0.0.1` out of
+**AuthorizedIP** if an application you do not trust runs on the same Home
+Assistant. 6790 then asks for NZBGet's password like 6789 does. NZBGet cannot be
+told to trust Traefik alone, because Supervisor gives each application an
+address that can change on any restart.
+
+6790 cannot be opened on the host from the **Network** tab, because the
+application does not declare it. That is deliberate, since it would otherwise
+put a password-less NZBGet on your network.
+
+`2dd33fbd` is Home Assistant's name for this repository when it was added by the
+address in the README. Added any other way, it is the part before the dash in
+the **Hostname** on this application's **Info** tab.
+
+## Behind Traefik and Authentik
+
+Through 6790, Authentik's sign-in is the only one a browser sees through
+Traefik:
+
+1. In Authentik, create a proxy provider in **Forward auth (single
+   application)** mode with NZBGet's address as its external host, such as
+   `http://nzbget.local`, and an application using it, and add the application
+   to the outpost Traefik's middleware calls.
+2. In the Traefik application, add a route for that host name, forwarding to
+   `http://2dd33fbd-nzbget:6790`, with your Authentik middleware under
+   **Middlewares**. The Traefik application's documentation shows that
+   middleware, and links Authentik's guide for the route to
+   `/outpost.goauthentik.io/` that single-application mode also needs, if your
+   setup does not already send that path to Authentik for every host name.
+
+A route to 6789 still works, and NZBGet then asks for its own password after
+Authentik's.
 
 ## Storage
 

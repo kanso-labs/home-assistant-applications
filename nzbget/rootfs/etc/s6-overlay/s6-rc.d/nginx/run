@@ -1,0 +1,10 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: NZBGet
+# Runs nginx, which answers Traefik on 6790 and hands it to NZBGet
+# ==============================================================================
+
+bashio::log.info 'Starting nginx...'
+
+exec nginx

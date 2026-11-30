@@ -6,7 +6,12 @@ description:
   Usenet downloader with a web interface. NZBGet fetches from your news servers
   into shared storage, where the rest of the stack can pick it up.
 image: 'ghcr.io/kanso-labs/home-assistant-application-nzbget'
-# NZBGet answers on 6789 for ingress and the published port alike, see DOCS.md.
+# NZBGet answers on 6789 for ingress and the published port alike, and nginx
+# answers Traefik on 6790 and hands it to NZBGet, see DOCS.md.
+#
+# 6790 is not declared, not even as null. NZBGet lets in whatever nginx passes
+# on without a password, so it is for Home Assistant's internal network alone,
+# and a port left out cannot be opened on the host from the Network tab.
 ingress: true
 ingress_port: 6789
 init: false
