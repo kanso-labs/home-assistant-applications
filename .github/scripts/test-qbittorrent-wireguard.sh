@@ -60,7 +60,7 @@ cleanup() {
     "${prefix}-vpn" "${prefix}-echo" > /dev/null 2>&1 || true
   docker network rm "${prefix}-lan" "${prefix}-wan" > /dev/null 2>&1 || true
   # The configuration folder is written by root inside the container.
-  docker run --rm -v "${work}:/work" alpine:3.24 rm -rf /work/config /work/data \
+  docker run --rm -v "${work}:/work" alpine:3.24 rm -rf /work/config /work/data /work/data-fresh /work/data-none \
     > /dev/null 2>&1 || true
   rm -rf "${work}"
 }
@@ -76,7 +76,7 @@ DOCKERFILE
 docker network create --subnet 172.31.250.0/24 "${prefix}-lan" > /dev/null
 docker network create --subnet 10.231.0.0/24 "${prefix}-wan" > /dev/null
 
-mkdir -p "${work}/bin" "${work}/config" "${work}/data"
+mkdir -p "${work}/bin" "${work}/config" "${work}/data" "${work}/data-fresh" "${work}/data-none"
 
 # Answers bashio as the Supervisor would, with the options in options.json, or
 # fails every request as a Supervisor in trouble would when that file says
@@ -197,14 +197,16 @@ AllowedIPs = 0.0.0.0/0, ::/0
 Endpoint = 10.231.0.10:51820
 CONF
 
-# Starts the container under test, with its default route through the router.
+# Starts the container under test, with its default route through the router,
+# the options the stub Supervisor answers with, and /data from the folder named,
+# data by default.
 start_qbittorrent() {
   echo "${1}" > "${work}/options.json"
   docker rm -f "${prefix}-qbt" > /dev/null 2>&1 || true
   docker run -d --name "${prefix}-qbt" --network "${prefix}-lan" --ip 172.31.250.10 \
     --cap-add NET_ADMIN --add-host supervisor:172.31.250.2 \
     -e SUPERVISOR_TOKEN=test -e QBITTORRENT_IP_CHECK_URL=http://10.231.0.20/ \
-    -v "${work}/config:/config" -v "${work}/data:/data" \
+    -v "${work}/config:/config" -v "${work}/${2:-data}:/data" \
     --entrypoint /bin/sh "${image}" \
     -c 'ip route replace default via 172.31.250.254 && exec /init' > /dev/null
 }
@@ -312,8 +314,13 @@ check 'the kill switch drops what it does not allow' sh -c "docker exec ${prefix
 # Home Assistant OS's kernel has few of the xt extensions that iptables
 # matches go through, and the kernels this runs on have them all, so a rule
 # that needs one would pass here and fail there. The kill switch is native
-# nftables alone, which shows as no xt expression in its table.
-check 'the kill switch needs no xt extension' sh -c "docker exec ${prefix}-qbt nft list table inet qbittorrent | grep -q 'chain output' && ! docker exec ${prefix}-qbt nft list table inet qbittorrent | grep -q -w xt"
+# nftables alone, which shows as no xt expression in its table. The JSON is
+# read rather than the text, which nft may print in a translated form.
+no_xt_expression() {
+  in_qbt nft -j list table inet qbittorrent \
+    | jq -e '([.. | objects | select(has("chain"))] | length > 0) and ([.. | objects | select(has("xt"))] | length == 0)' > /dev/null
+}
+check 'the kill switch needs no xt extension' no_xt_expression
 
 echo
 echo 'The tunnel drops'
@@ -356,6 +363,27 @@ if wait_for 120 webui_up; then pass 'the web interface answers'; else fail 'the 
 check 'the log says why WireGuard is off' log_has 'WireGuard was off when it last could'
 check_not 'there is no WireGuard interface' in_qbt ip link show wg0
 docker stop "${prefix}-qbt" > /dev/null
+
+# The Supervisor writes the options to /data/options.json before every start,
+# so the first start after WireGuard is turned on still finds it on when the
+# API does not answer. A /data of its own stands for that first start.
+echo
+echo "The API cannot be read on WireGuard's first start, but its file can: the tunnel comes up"
+echo '{"wireguard_enabled": true, "wireguard_config": "proton.conf", "wireguard_port_forwarding": false, "wireguard_proxy": false}' \
+  > "${work}/data-fresh/options.json"
+start_qbittorrent 'error' data-fresh
+if wait_for 90 log_has 'The tunnel is up'; then pass 'the tunnel comes up'; else fail 'the tunnel comes up'; fi
+if wait_for 120 webui_up; then pass 'the web interface answers'; else fail 'the web interface answers'; fi
+check 'traffic leaves under the VPN server address' is 10.231.0.10 egress_ip http://10.231.0.20/
+check 'qBittorrent is bound to wg0' sh -c "docker exec ${prefix}-qbt grep -qx 'Session\\\\Interface=wg0' /config/qBittorrent/config/qBittorrent.conf"
+docker stop "${prefix}-qbt" > /dev/null
+
+echo
+echo 'Neither the API nor its file can be read, and never could: nothing starts'
+start_qbittorrent 'error' data-none
+if wait_for 60 container_stopped; then pass 'the application stops'; else fail 'the application stops'; fi
+check 'the log says why' log_has 'it has never been read before'
+check_not 'qBittorrent never started' log_has 'Starting qBittorrent'
 
 echo
 if [[ ${failures} -gt 0 ]]; then
