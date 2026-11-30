@@ -1,0 +1,7 @@
+configuration:
+  checks_per_day:
+    description: >-
+      How many times a day freshclam asks ClamAV's mirror for new signatures,
+      from 1 to 50. The default, 12, checks every two hours, which is
+      freshclam's own default.
+    name: Signature checks per day

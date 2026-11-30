@@ -1,0 +1,7 @@
+configuration:
+  checks_per_day:
+    description: >-
+      Quantas vezes por dia o freshclam pergunta ao espelho do ClamAV se há
+      assinaturas novas, de 1 a 50. O padrão, 12, verifica a cada duas horas,
+      que é o padrão do próprio freshclam.
+    name: Verificações de assinaturas por dia

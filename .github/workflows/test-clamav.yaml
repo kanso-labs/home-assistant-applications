@@ -1,0 +1,46 @@
+name: Test ClamAV
+
+# Build checks that the image builds, not that clamd answers. This boots it and
+# asks clamd what Questarr asks: PING, the EICAR test file, a clean file and a
+# stream over the size limit. It runs only when the application, the test or
+# this workflow changes.
+on:
+  pull_request:
+    paths:
+      - .github/scripts/test-clamav.sh
+      - .github/workflows/test-clamav.yaml
+      - clamav/**
+  push:
+    branches:
+      - main
+    paths:
+      - .github/scripts/test-clamav.sh
+      - .github/workflows/test-clamav.yaml
+      - clamav/**
+
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: test-clamav-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  clamd:
+    name: Test clamd
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # amd64, the runner's own architecture, since the test boots the image.
+      - name: Build the image
+        run: |
+          docker build --build-arg BUILD_ARCH=amd64 --build-arg BUILD_VERSION=test \
+            -t clamav-test clamav
+
+      - name: Test clamd
+        run: ./.github/scripts/test-clamav.sh clamav-test

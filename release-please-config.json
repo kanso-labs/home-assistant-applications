@@ -107,6 +107,15 @@
         }
       ]
     },
+    "clamav": {
+      "component": "clamav",
+      "extra-files": [
+        {
+          "path": "config.yaml",
+          "type": "generic"
+        }
+      ]
+    },
     "cleanuparr": {
       "component": "cleanuparr",
       "extra-files": [

@@ -51,6 +51,11 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-alpine(?<patch>\\d+)\\.(?<build>\\d+)$"
     },
     {
+      "description": "ClamAV's official image names each release with a variant after it, as in 1.5.5_base-debian13-slim. Docker versioning reads the _base as a prerelease, which would hold back every update, so ClamAV would never move. Reading the three numbers as the version, and the variant as compatibility, follows each release while never crossing to another variant or Debian release, which is moved by hand. The floating tags, such as 1.5_base-debian13-slim and stable_base-debian13-slim, do not match and are never offered.",
+      "matchPackageNames": ["clamav/clamav"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)_base-(?<compatibility>.+)$"
+    },
+    {
       "description": "Radarr, Sonarr, Prowlarr and s6-overlay publish four-part versions such as 2.6.5.5623, which are not valid semver. semver-coerced, the default versioning, therefore judges every one of them unstable, the pin included, and from an unstable pin it offers only releases sharing its major, minor and patch. None of those coerces to anything greater, so no update was ever offered and nothing was logged. Matching the pin's shape rather than a list of names catches the next application that versions this way, and GitHub's prerelease flag still keeps the develop builds out.",
       "matchCurrentValue": "/^\\d+\\.\\d+\\.\\d+\\.\\d+$/",
       "matchDatasources": ["github-releases"],
@@ -138,6 +143,7 @@
         "Unpackerr/unpackerr",
         "avahi",
         "bellamy/wallos",
+        "clamav/clamav",
         "ghcr.io/affromero/flight-finder",
         "ghcr.io/c4illin/convertx",
         "ghcr.io/cleanuparr/cleanuparr",
@@ -216,6 +222,11 @@
       "description": "These images carry no org.opencontainers.image.source label, so Renovate finds no repository for them and their bumps arrive without upstream's release notes. Naming the repository each one's DOCS.md credits is what lets it look them up.",
       "matchDepNames": ["ghcr.io/cleanuparr/cleanuparr"],
       "sourceUrl": "https://github.com/Cleanuparr/Cleanuparr"
+    },
+    {
+      "description": "As above, for ClamAV, whose image carries no source label either.",
+      "matchDepNames": ["clamav/clamav"],
+      "sourceUrl": "https://github.com/Cisco-Talos/clamav"
     },
     {
       "description": "As above, for Flight Finder.",
