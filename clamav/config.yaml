@@ -26,4 +26,4 @@ schema:
   checks_per_day: int(1,50)
 slug: clamav
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/clamav'
-version: '0.1.0' # x-release-please-version
+version: '0.2.0' # x-release-please-version
