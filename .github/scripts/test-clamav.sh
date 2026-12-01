@@ -170,11 +170,11 @@ if [[ "${reply}" == 'stream: OK' ]]; then pass 'a clean file is answered OK'; el
 
 # One megabyte over StreamMaxLength. Questarr recognises the refusal by
 # "size limit exceeded" and holds the download for review.
-reply="$(clamd 2001)"
+reply="$(clamd 1001)"
 if [[ "${reply}" == *'size limit exceeded'* ]]; then
-  pass "a stream over 2000 MB is refused: ${reply}"
+  pass "a stream over 1000 MB is refused: ${reply}"
 else
-  fail "a stream over 2000 MB was answered with '${reply}'"
+  fail "a stream over 1000 MB was answered with '${reply}'"
 fi
 
 # Still answering after the refusal.

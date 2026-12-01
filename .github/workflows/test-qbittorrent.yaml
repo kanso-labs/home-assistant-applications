@@ -1,9 +1,9 @@
 name: Test qBittorrent
 
 # qBittorrent has a test of its own, as ClamAV does: its WireGuard tunnel
-# decides what leaves the container, which no build or lint can see. The test boots the image
-# against a throwaway VPN server, so it runs only when the application, the
-# test or this workflow changes.
+# decides what leaves the container, which no build or lint can see. The test
+# boots the image against a throwaway VPN server, so it runs only when the
+# application, the test or this workflow changes.
 on:
   pull_request:
     paths:

@@ -84,8 +84,11 @@ ENTRYPOINT ["/init"]
 # does. It is set here rather than inherited so that its timings are written
 # down: the start period covers a first start, which downloads the signatures
 # before clamd loads them, and upstream's six minutes can be short of that on
-# a slow connection.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=3 \
+# a slow connection. clamd also answers nothing while it reloads the
+# signatures after an update (ConcurrentDatabaseReload is off), which takes
+# about a minute on a fast machine and more on a Raspberry Pi, so six failures
+# in a row, three minutes, count as a hang rather than three.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=6 \
   CMD [ "$(printf 'PING\n' | nc -w 5 127.0.0.1 3310)" = 'PONG' ] || exit 1
 
 LABEL \

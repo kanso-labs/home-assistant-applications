@@ -15,6 +15,16 @@ it still has to show there is that Questarr reaches clamd at
 everything else, and that a scan of a real game download finishes within
 Questarr's limits, described under Large downloads below.
 
+**With Questarr 1.6.0, ClamAV holds back most game downloads without making them
+much safer.** Questarr scans a download as it arrived, before extracting it.
+Nearly every repack and GOG installer has a data file over clamd's limit, so
+nearly every one is held for you to review by hand. A scene release, split into
+RAR volumes, passes as clean without the game's executable inside having been
+scanned, since ClamAV cannot read a file split across volumes and Questarr never
+scans what it extracts. Until Questarr scans after extracting, tracked in
+[Doezer/Questarr#1473](https://github.com/Doezer/Questarr/issues/1473), leaving
+ClamAV off in Questarr is reasonable. Large downloads below has the details.
+
 ## Installation
 
 1. Add this repository to your Home Assistant instance.
@@ -48,8 +58,10 @@ day. After each update it tells clamd to load the new signatures.
 
 Turn on **Watchdog** on the application's Info tab to have Home Assistant
 restart ClamAV when clamd stops answering, not only when it exits. The image
-sends clamd a `PING` every 30 seconds, which clamd answers with `PONG`, and
-three failures in a row count as a hang. It is off by default.
+sends clamd a `PING` every 30 seconds, which clamd answers with `PONG`, and six
+failures in a row, three minutes, count as a hang. That is longer than clamd
+takes to reload its signatures after an update, during which it answers nothing.
+It is off by default.
 
 ## Ports
 
@@ -94,19 +106,40 @@ and holds every download for review until it can.
 
 Game downloads are large, and Questarr and ClamAV each set limits that a large
 one can reach. None of them lets a file through unscanned without saying so,
-with the one exception of an archive's contents, below.
+with the one exception of an archive's contents, below. But Questarr scans a
+download as it arrived, before extracting anything, and for a game the archive's
+contents are the game.
 
-**A file over 2000 MB is not scanned.** ClamAV cannot scan a file larger than 2
-GB at all, a limit of its design rather than of its configuration, so clamd
-refuses a stream past 2000 MB with `INSTREAM size limit exceeded`. Questarr goes
-on scanning the download's other files, so a detection in any of them still
-blocks it, and then holds the download for review, saying how many files it
-could not scan. Its message suggests raising `StreamMaxLength`, `MaxFileSize`
-and `MaxScanSize`, but past 2 GB that cannot help. Repacks that split a game
-into several large `.bin` files will therefore always be held for review.
+**A file over 1000 MB is not scanned.** clamd refuses a stream past 1000 MB with
+`INSTREAM size limit exceeded`. Questarr goes on scanning the download's other
+files, so a detection in any of them still blocks it, and then holds the
+download for review, saying how many files it could not scan. Its message
+suggests raising `StreamMaxLength`, `MaxFileSize` and `MaxScanSize`, but that
+would help only up to 2 GB, which ClamAV cannot scan past at all, a limit of its
+design rather than of its configuration.
 
-clamd only refuses once it has received the first 2000 MB of such a file, so
-each one still costs the time of sending that much.
+In practice that means:
+
+- **Repacks and GOG installers are held.** They carry a small installer beside
+  data parts (`.bin`, `.esd`) of several gigabytes each, so nearly every one is
+  held. That says nothing about the download being suspect: its installer was
+  scanned, and releasing it from review is routine.
+- **Pre-installed folders are held** too, whenever one asset file (`.pak`,
+  `.pck`) is over the limit.
+- **Scene releases pass.** Their RAR volumes are well under the limit, so each
+  is scanned and the download is imported as clean. ClamAV cannot read a file
+  split across volumes, though, and Questarr never scans what it extracts, so
+  the game's executable inside was not examined.
+
+[Doezer/Questarr#1473](https://github.com/Doezer/Questarr/issues/1473) asks
+Questarr to scan after extracting, which would settle both.
+
+**Each refused file still costs its first 1000 MB.** clamd only refuses once it
+has received that much, and writes it to `/tmp/clamav` as it arrives, on Home
+Assistant's data disk. A repack with ten large parts writes about 10 GB per
+scan, which is slow on an SD card or eMMC and wears it. When you then confirm
+the import, Questarr scans the whole download again. The limit is 1000 MB rather
+than the 2000 MB ClamAV could take, to halve that cost.
 
 **Questarr gives each file five minutes**, sending included. A file that takes
 longer counts as clamd having stopped responding: Questarr stops scanning and
@@ -114,7 +147,9 @@ holds the download for review.
 
 **Questarr gives each download 30 minutes** in all, and holds one that takes
 longer for review. How much that covers depends on the machine's disk and CPU,
-so a download of tens of gigabytes may run out before the last file.
+so a download of tens of gigabytes may run out before the last file. Questarr
+takes the files in no particular order, so the one that ran out may be the
+installer.
 
 **A download of more than 10,000 files** is not scanned at all, and is held for
 review.
@@ -143,9 +178,12 @@ the new one, for up to a minute, a few times a day after freshclam updates. A
 scan Questarr starts then waits for it, well within its five minutes for each
 file.
 
-If memory does run out, clamd exits rather than going on answering scans it
-cannot finish, and the application stops. With Watchdog on, Home Assistant
-starts it again.
+If memory runs out, what happens depends on how. When clamd's own allocation
+fails, it exits rather than going on answering scans it cannot finish, and the
+application stops; with Watchdog on, Home Assistant starts it again. More often
+the kernel's out-of-memory killer ends it first, and then clamd is started again
+inside the application, which stays running. Either way, scans that arrive
+meanwhile find clamd unreachable, and Questarr holds the download for review.
 
 ## Storage
 
@@ -163,7 +201,8 @@ rather than downloading them again.
 clamd writes each file it receives to `/tmp/clamav` before scanning it, and
 unpacks archives there while scanning them, then deletes them. That is inside
 the container, on Home Assistant's data disk rather than in memory, so a scan
-can take up to a few gigabytes of disk while it runs.
+can take up to a few gigabytes of disk while it runs, and a download with many
+large files writes about 1000 MB to it for each one. See Large downloads.
 
 ## Backups
 
