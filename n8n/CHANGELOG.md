@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.16](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.8.15...n8n-v1.8.16) (2026-12-01)
+
+
+### Dependencies
+
+* Bump cross-spawn from 7.0.6 to 7.1.2 in /n8n/rootfs/usr/src/n8n in the npm_and_yarn group across 1 directory ([#1229](https://github.com/kanso-labs/home-assistant-applications/issues/1229)) ([f5bf3bd](https://github.com/kanso-labs/home-assistant-applications/commit/f5bf3bd7a8c25c2669384f0ca6c1855dd5ff3c93))
+* update dependency jdx/mise to v2026.12.0 ([#1228](https://github.com/kanso-labs/home-assistant-applications/issues/1228)) ([e2bc785](https://github.com/kanso-labs/home-assistant-applications/commit/e2bc785e9f2c5f766da22c952cf31ff9dbc1c8a4))
+
 ## [1.8.15](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.8.14...n8n-v1.8.15) (2026-12-01)
 
 
