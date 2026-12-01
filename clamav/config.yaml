@@ -1,0 +1,29 @@
+arch:
+  - aarch64
+  - amd64
+# The signatures in /data/database are a public download of about 110 MB, which
+# freshclam fetches again when they are missing, so a backup holding them would
+# buy nothing. What is left is an empty directory.
+backup_exclude:
+  - 'database/*'
+description:
+  Virus scanner that Questarr sends each download to before importing it. clamd
+  answers on Home Assistant's internal network, and freshclam keeps its
+  signatures up to date.
+image: 'ghcr.io/kanso-labs/home-assistant-application-clamav'
+init: false
+name: ClamAV
+options:
+  checks_per_day: 12
+# No port is declared, not even as null. clamd has no login, and anything that
+# reaches it can have it scan files and load its CPU and memory, so it is for
+# Home Assistant's internal network alone, where Questarr reaches it as
+# 2dd33fbd-clamav:3310. A port left out cannot be opened from the Network tab.
+#
+# That is also why there is no webui or ingress: clamd speaks its own protocol
+# and serves no web interface.
+schema:
+  checks_per_day: int(1,50)
+slug: clamav
+url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/clamav'
+version: '0.1.0' # x-release-please-version

@@ -35,6 +35,7 @@ one's `DOCS.md` covers its options, what it maps, and how it is backed up.
 | [Bazarr](./bazarr)                                   | Subtitle manager for Radarr and Sonarr, keeping subtitles alongside the media.                                           | Ingress, port 6767  |
 | [Bazarr+](./bazarr-plus)                             | Bazarr fork adding a subtitle provider marketplace, bilingual subtitles and AI translation.                              | Ingress, port 6767  |
 | [Byparr](./byparr)                                   | Proxy that gets past anti-bot challenges for the arr applications, answering the same requests as FlareSolverr.          | None                |
+| [ClamAV](./clamav)                                   | Virus scanner that Questarr sends each download to before importing it, answering on Home Assistant's internal network.  | None                |
 | [Cleanuparr](./cleanuparr)                           | Strikes stuck and unwanted downloads from the arr queues and asks for replacements.                                      | Ingress, port 11011 |
 | [Configarr](./configarr)                             | Syncs TRaSH Guides and Recyclarr templates into Sonarr, Radarr and Prowlarr.                                             | None                |
 | [ConvertX](./convertx)                               | Converts documents, ebooks, images, audio and video between hundreds of formats in the browser.                          | Ingress, port 3000  |

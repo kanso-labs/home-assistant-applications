@@ -1,0 +1,14 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: ClamAV
+# Runs freshclam, which keeps the signatures up to date
+# ==============================================================================
+checks="$(bashio::config 'checks_per_day')"
+
+bashio::log.info "Checking for new signatures ${checks} times a day"
+
+# freshclam checks once as it starts, then spreads the rest over the day. It
+# tells clamd to reload after each update, through NotifyClamd.
+exec s6-setuidgid clamav freshclam --daemon --foreground --stdout \
+  --checks="${checks}" --config-file=/etc/clamav/freshclam.conf

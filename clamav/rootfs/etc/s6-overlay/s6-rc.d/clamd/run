@@ -1,0 +1,11 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: ClamAV
+# Runs clamd
+# ==============================================================================
+bashio::log.info 'Starting clamd, which takes up to a minute to load the signatures...'
+
+# The upstream image defines a clamav user for clamd. s6-overlay has to be pid
+# 1, so the service starts as root and drops to it here.
+exec s6-setuidgid clamav clamd --config-file=/etc/clamav/clamd.conf

@@ -1,0 +1,21 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: ClamAV
+# Logs freshclam's exit, and leaves clamd running
+# ==============================================================================
+readonly exit_code_service="${1}"
+readonly exit_code_signal="${2}"
+
+# freshclam retries a failed download itself, on its next check, so an exit
+# is rare. When it happens, clamd goes on scanning with the signatures it has,
+# and s6 starts freshclam again, rather than take the whole application down
+# for want of an update.
+if [[ "${exit_code_service}" -ne 0 && "${exit_code_signal}" -ne 15 ]]; then
+  bashio::log.warning \
+    "freshclam exited with code ${exit_code_service}" \
+    "(by signal ${exit_code_signal}); starting it again"
+  # s6 restarts a service a second after it exits. This keeps a freshclam that
+  # fails at once from asking the mirror every second.
+  sleep 4
+fi

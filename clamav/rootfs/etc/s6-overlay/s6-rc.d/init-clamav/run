@@ -1,0 +1,51 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: ClamAV
+# Prepares the signature and temporary directories, and downloads the
+# signatures on a first start, before clamd starts
+# ==============================================================================
+readonly database='/data/database'
+
+# clamd and freshclam run as the clamav user the upstream image defines. The
+# signatures are handed back to it on every start, which also covers an update
+# that gave the user a different uid than the one that wrote them.
+mkdir -p "${database}" /tmp/clamav
+chown -R clamav:clamav "${database}" /tmp/clamav
+
+# clamd refuses to start without signatures, so a first start downloads them
+# here, before clamd and freshclam's own schedule begin. The three files are
+# what freshclam fetches from the official mirror. Each may be a .cvd as
+# published or a .cld, which is what freshclam leaves once it has applied an
+# incremental update to one.
+has_signatures() {
+  local name
+  for name in main daily bytecode; do
+    if [[ ! -s "${database}/${name}.cvd" && ! -s "${database}/${name}.cld" ]]; then
+      return 1
+    fi
+  done
+}
+
+if has_signatures; then
+  bashio::log.info "Using the signatures kept in ${database}"
+  exit 0
+fi
+
+bashio::log.info 'Downloading the signatures, about 110 MB, before clamd can start...'
+
+# NotifyClamd is left out, as upstream's own first download leaves it out,
+# since there is no clamd running yet to tell.
+grep -v '^NotifyClamd' /etc/clamav/freshclam.conf > /tmp/freshclam-initial.conf
+
+if ! s6-setuidgid clamav freshclam --foreground --stdout \
+  --config-file=/tmp/freshclam-initial.conf; then
+  rm -f /tmp/freshclam-initial.conf
+  bashio::exit.nok 'Could not download the signatures. Check that Home Assistant can reach database.clamav.net, then start the application again.'
+fi
+rm -f /tmp/freshclam-initial.conf
+
+has_signatures \
+  || bashio::exit.nok 'freshclam finished without leaving every signature file in place.'
+
+bashio::log.info 'Signatures downloaded'
