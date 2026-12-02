@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.7](https://github.com/kanso-labs/home-assistant-applications/compare/seerr-v1.3.6...seerr-v1.3.7) (2026-12-02)
+
+
+### Dependencies
+
+* update nginx apk package ([#1233](https://github.com/kanso-labs/home-assistant-applications/issues/1233)) ([a1876e3](https://github.com/kanso-labs/home-assistant-applications/commit/a1876e361e42d617d4ccb6f0b4ca972ccef401bd))
+
 ## [1.3.6](https://github.com/kanso-labs/home-assistant-applications/compare/seerr-v1.3.5...seerr-v1.3.6) (2026-11-25)
 
 
