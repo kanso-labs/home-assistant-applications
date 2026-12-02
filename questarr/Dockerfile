@@ -27,7 +27,7 @@ ARG BASHIO_VERSION=0.20.0
 # updating when upstream moves to a newer Alpine, and the build fails until it
 # is.
 # renovate: datasource=apk depName=nginx registryUrl=https://dl-cdn.alpinelinux.org/alpine?branch=v3.24&components=main&arch=x86_64
-ARG NGINX_VERSION=1.30.8-r0
+ARG NGINX_VERSION=1.30.8-r1
 # Questarr unpacks RAR downloads with UnRAR, which is untrusted input, so it is
 # kept current, and built from source here, as Bazarr's is. Upstream's image
 # downloads RARLAB's x86_64 binary on every architecture, which cannot run on
