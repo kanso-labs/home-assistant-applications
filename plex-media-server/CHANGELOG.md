@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.13](https://github.com/kanso-labs/home-assistant-applications/compare/plex-media-server-v1.4.12...plex-media-server-v1.4.13) (2026-12-02)
+
+
+### Bug Fixes
+
+* update plexinc/pms-docker docker tag to v1.43.6.11212-fa660d0cd ([#1234](https://github.com/kanso-labs/home-assistant-applications/issues/1234)) ([d0c919e](https://github.com/kanso-labs/home-assistant-applications/commit/d0c919ece8e0742c5311cfe35dfb3d68d8ed8cf8))
+
 ## [1.4.12](https://github.com/kanso-labs/home-assistant-applications/compare/plex-media-server-v1.4.11...plex-media-server-v1.4.12) (2026-11-25)
 
 

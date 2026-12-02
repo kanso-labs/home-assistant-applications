@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.17](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.8.16...n8n-v1.8.17) (2026-12-02)
+
+
+### Dependencies
+
+* Bump http-proxy-middleware from 3.0.7 to 3.0.11 in /n8n/rootfs/usr/src/n8n in the npm_and_yarn group across 1 directory ([#1231](https://github.com/kanso-labs/home-assistant-applications/issues/1231)) ([00dd1b0](https://github.com/kanso-labs/home-assistant-applications/commit/00dd1b08d72eb69dd8eea0b3aad3074029e513ab))
+
 ## [1.8.16](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.8.15...n8n-v1.8.16) (2026-12-01)
 
 
