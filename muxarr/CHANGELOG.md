@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.8](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.7...muxarr-v1.0.8) (2026-12-03)
+
+
+### Bug Fixes
+
+* update ghcr.io/kirovair/muxarr docker tag to v0.9.18 ([#1240](https://github.com/kanso-labs/home-assistant-applications/issues/1240)) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+
+
+### Upstream changes
+
+* **v0.9.15:** ["Norwegian" in a profile covers Bokmål and Nynorsk, and both can be listed on their own](https://github.com/KirovAir/muxarr/issues/66) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.15:** [A file that Sonarr or Radarr replaces while it is being converted is left alone](https://github.com/KirovAir/muxarr/issues/98) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.15:** [A file whose original language is not known yet keeps every language under "Original Language", so it no longer loses its real soundtrack. The details page says when that is the case](https://github.com/KirovAir/muxarr/issues/108) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.15:** [MP4 cover art survives a conversion](https://github.com/KirovAir/muxarr/issues/94) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.15:** [The converted copy is on disk before the original is removed, and keeps the write permissions the original had, like 0666 on an Unraid share](https://github.com/KirovAir/muxarr/issues/98) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.15:** [When none of a file's audio languages is wanted, the default track is kept instead of the last one](https://github.com/KirovAir/muxarr/issues/101) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.15:** A .muxbak left behind by an earlier conversion is never put back over the current file ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.16:** [A file can be ignored, from its details page or for a selection in the library. An ignored file is never flagged or queued automatically, and the "Ignored" filter in the library finds it again](https://github.com/KirovAir/muxarr/issues/103) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.16:** [A file with several audio tracks keeps the one without a language when nothing else is the film in its original language](https://github.com/KirovAir/muxarr/issues/101) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.16:** [New "Subtitle types" setting on a profile's subtitle tab: keep full and forced subtitles, full only, or forced only](https://github.com/KirovAir/muxarr/issues/27) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.16:** [The conversion log says why each track was removed](https://github.com/KirovAir/muxarr/issues/101) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.16:** [When a profile would remove all audio, the track that stays is the film itself and not a commentary or audio description](https://github.com/KirovAir/muxarr/issues/101) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.16:** A track that is only marked as forced, SDH or commentary in its name keeps that flag when the name is standardized ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.16:** MP4 track names that a conversion does not change are no longer lost ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.17:** "Apply Profile" in a custom conversion now also clears names the profile clears and sets the original flag ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.17:** [Batch edit can remove tracks: each audio and subtitle row has a remove button that drops that track from every file the row matches. A file that would be left without audio is skipped](https://github.com/KirovAir/muxarr/issues/112) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.17:** A custom conversion or batch edit that is still queued when Sonarr or Radarr replaces the file is no longer applied to the new file ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.18:** [New "Subtitle files" tab on a profile. "Merge into the video" adds the .srt and .ass files next to an MKV as subtitle tracks, "Save as files" writes the text subtitles of a video to files next to it…](https://github.com/KirovAir/muxarr/issues/36) ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.18:** A subtitle file that Muxarr deletes or replaces is kept in `trash/subtitles` in the config folder for 30 days ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+* **v0.9.18:** Subtitle files next to a video are listed with its tracks, and a custom conversion can merge one in or write a subtitle out ([fdd54a5](https://github.com/kanso-labs/home-assistant-applications/commit/fdd54a5efd06d2a825d17b9e61e71e923c9325da))
+
 ## [1.0.7](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.6...muxarr-v1.0.7) (2026-11-25)
 
 
