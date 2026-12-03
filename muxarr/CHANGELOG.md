@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.9](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.8...muxarr-v1.0.9) (2026-12-03)
+
+
+### Bug Fixes
+
+* update ghcr.io/kirovair/muxarr docker tag to v0.9.20 ([#1248](https://github.com/kanso-labs/home-assistant-applications/issues/1248)) ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+
+
+### Upstream changes
+
+* **v0.9.19:** [New "Only for these original languages" field on the General tab of a profile. With a language there the profile only takes films and shows made in that language, so profiles can share a folder: one…](https://github.com/KirovAir/muxarr/issues/42) ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+* **v0.9.19:** A profile folder matches on whole names, so a profile on `/media/Movies` no longer takes a webhook file in `/media/Movies4K` ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+* **v0.9.19:** A profile picked on a file's page for one run is now the one the conversion uses. Before, only the preview changed ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+* **v0.9.20:** [The original language setting from v0.9.19 is now a switch at the bottom of the General tab, "Only for certain original languages". Profiles that already use it keep their languages](https://github.com/KirovAir/muxarr/issues/42) ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+* **v0.9.20:** Batch edit removes a track by unticking its row, like the custom conversion does ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+* **v0.9.20:** Shorter help texts in the profile editor. The placeholder list for track names sits behind a "Placeholders" link ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+* **v0.9.20:** Tooltips near the edge of the window stay on screen ([6c85f83](https://github.com/kanso-labs/home-assistant-applications/commit/6c85f83b29dc5f798bf27135850a8f226aacd4a4))
+
 ## [1.0.8](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.7...muxarr-v1.0.8) (2026-12-03)
 
 
