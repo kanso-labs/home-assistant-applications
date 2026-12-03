@@ -211,7 +211,9 @@ start_qbittorrent() {
     -c 'ip route replace default via 172.31.250.254 && exec /init' > /dev/null
 }
 in_qbt() { docker exec "${prefix}-qbt" "$@"; }
-log_has() { docker logs "${prefix}-qbt" 2>&1 | grep -q -F -- "${1}"; }
+# Not a pipe: grep -q stops reading at its first match, and under pipefail the
+# SIGPIPE that docker logs then takes would turn a match into a failure.
+log_has() { grep -q -F -- "${1}" < <(docker logs "${prefix}-qbt" 2>&1); }
 conf() { in_qbt cat /config/qBittorrent/config/qBittorrent.conf; }
 api() {
   local key
