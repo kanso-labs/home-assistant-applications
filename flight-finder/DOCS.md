@@ -67,7 +67,7 @@ in front of every address the page makes from the root while it runs. Flight
 Finder itself still serves at the root on 3003, which is why the published port
 sees no difference.
 
-Four things follow from that:
+Five things follow from that:
 
 - **Flight Finder's shared password comes on top of Home Assistant's.** Ingress
   shows its sign-in page the first time, and the browser keeps the session for
@@ -76,7 +76,21 @@ Four things follow from that:
   request from ingress to Flight Finder as coming from one address of its own,
   whichever one Home Assistant was opened at, and the application tells Flight
   Finder that address. Passkeys cannot work through ingress, because they need
-  the main address over HTTPS.
+  the main address over HTTPS. nginx knows the address the browser is at from
+  the host Home Assistant says it was opened at, so a sign-in through ingress
+  works only where the two match. A reverse proxy in front of Home Assistant
+  that rewrites the host and does not pass on the original as
+  `X-Forwarded-Host`, or a chain of proxies that passes on a list of them,
+  leaves Flight Finder refusing the sign-in, and adding the address under Other
+  addresses does not help. Keep the original host on that proxy, or sign in on
+  the published port.
+- **Addresses Flight Finder builds from the page's own are wrong in ingress.**
+  It writes them from the host and port the browser is at, which in ingress are
+  Home Assistant's, and leaves out the ingress path. A tracker link it copies
+  opens a page of Home Assistant's, the QR code on the connect page can point at
+  an address that leads nowhere, and an invitation's QR code may not be made at
+  all. Copy links and scan codes on the main address, at port 3003 or under
+  Other addresses, instead.
 - **A page Flight Finder sends the browser to itself**, as after signing in,
   stays inside ingress only in a browser with the Navigation API: current
   Chrome, Edge, Firefox and Safari. In an older one, those steps open a page of

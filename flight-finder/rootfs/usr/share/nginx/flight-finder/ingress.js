@@ -89,6 +89,18 @@
     }
   }
 
+  // The hotel map runs MapLibre, which starts a worker from an address it is
+  // given from the root.
+  for (const name of ['Worker', 'SharedWorker']) {
+    const Original = window[name]
+    if (typeof Original !== 'function') continue
+    window[name] = class extends Original {
+      constructor(url, options) {
+        super(move(url), options)
+      }
+    }
+  }
+
   const windowOpen = window.open
   window.open = function (url, ...rest) {
     return windowOpen.call(this, move(url), ...rest)
@@ -140,6 +152,42 @@
     })
   }
 
+  // Going back or forward, Next.js takes the page's path from the address bar,
+  // which by then is under ingress, and its pages would see the ingress path
+  // as part of theirs: the menu would light up no item, for one. So the
+  // address the server saw is put back in the address bar before Next.js
+  // reads it, and the address Next.js writes there once it has drawn the
+  // page goes back under ingress, as on loading. This listener is added
+  // before any of Next.js's, so it runs first. Writing the address raises a
+  // navigation of its own, which the handler further down must not take for
+  // one of Flight Finder's.
+  let restoring = false
+  addEventListener('popstate', () => {
+    if (!inside(location.pathname)) return
+    const outside = location.pathname.slice(base.length) || '/'
+    restoring = true
+    try {
+      replaceState.call(
+        history,
+        history.state,
+        '',
+        `${outside}${location.search}${location.hash}`,
+      )
+    } finally {
+      restoring = false
+    }
+    setTimeout(() => {
+      if (!inside(location.pathname)) {
+        replaceState.call(
+          history,
+          history.state,
+          '',
+          move(`${location.pathname}${location.search}${location.hash}`),
+        )
+      }
+    }, 0)
+  })
+
   // The addresses React writes into the page: links, forms, images, and the
   // scripts and styles Next.js adds as it loads a page's chunks. Moving them
   // as they are set, rather than after, means the browser never requests the
@@ -186,7 +234,12 @@
   // the Navigation API leaves ingress at those points, and DOCS.md says so.
   if (window.navigation) {
     navigation.addEventListener('navigate', (event) => {
-      if (!event.cancelable || event.formData || event.downloadRequest !== null)
+      if (
+        restoring ||
+        !event.cancelable ||
+        event.formData ||
+        event.downloadRequest !== null
+      )
         return
       const destination = event.destination.url
       const moved = move(destination)
