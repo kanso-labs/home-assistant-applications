@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.11](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.10...muxarr-v1.0.11) (2026-12-04)
+
+
+### Bug Fixes
+
+* update ghcr.io/kirovair/muxarr docker tag to v0.9.22 ([#1258](https://github.com/kanso-labs/home-assistant-applications/issues/1258)) ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+
+
+### Upstream changes
+
+* **v0.9.22:** [The container can be started as a plain user (compose `user:`, Kubernetes, TrueNAS) instead of as root with `PUID` and `PGID`](https://github.com/KirovAir/muxarr/issues/110) ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** `/health` answers before the setup is done and without a login, so a container healthcheck can use it ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** `Movie.pt.srt` and `Movie.pt-BR.srt` next to one video are both merged, and replacing subtitle files tells them apart ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** A conversion is refused when the output lost Dolby Vision or HDR data the source had. The original stays in place ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** An MP4 that carried its HDR tag only in the container now keeps it ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** Atmos and DTS:X are detected from the stream itself. The track table and the `{codec}` placeholder show "TrueHD Atmos", "E-AC-3 Atmos" or "DTS:X", and such a track counts as spatial audio without nee… ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** Muxarr only stops the ffmpeg and mkvmerge processes it started itself. It used to stop every one on the machine at startup and on cancel, which outside Docker could hit another app's transcode ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** The Jellyfin notification has a switch "Refresh only the converted file". Jellyfin then rescans just that file, as long as it sees the file under the same path as Muxarr ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+* **v0.9.22:** The language code `ga` is read as Irish ([5d60964](https://github.com/kanso-labs/home-assistant-applications/commit/5d60964fb0924589116e1456302d4bc03f1bfcfd))
+
 ## [1.0.10](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.9...muxarr-v1.0.10) (2026-12-04)
 
 
