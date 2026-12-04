@@ -46,7 +46,7 @@ one's `DOCS.md` covers its options, what it maps, and how it is backed up.
 | [Immich Machine Learning](./immich-machine-learning) | Face recognition and smart search for Immich, on an Intel GPU through OpenVINO.                                          | None                |
 | [Immich Power Tools](./immich-power-tools)           | Bulk tools for Immich: merging people, filling in missing locations and finding albums to make.                          | Port 3000           |
 | [Lingarr](./lingarr)                                 | Translates the subtitles your library is missing, through LibreTranslate, DeepL or an AI service.                        | Ingress, port 9876  |
-| [Muxarr](./muxarr)                                   | Strips unwanted audio and subtitle tracks from your media, remuxing rather than re-encoding.                             | Port 8183           |
+| [Muxarr](./muxarr)                                   | Strips unwanted audio and subtitle tracks from your media, remuxing rather than re-encoding.                             | Ingress, port 8183  |
 | [n8n](./n8n)                                         | Workflow automation connecting your services and Home Assistant, with a visual editor, code steps and AI nodes.          | Ingress             |
 | [NAT Gateway](./nat-gateway)                         | Shares this host's network connection with a device plugged straight into a spare Ethernet port, such as a NAS.          | None                |
 | [Nginx Proxy Manager](./nginx-proxy-manager)         | Reverse proxy with a web interface and free Let's Encrypt certificates for the services behind it.                       | Port 81             |

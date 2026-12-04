@@ -9,8 +9,9 @@
    Radarr, then your first profile.
 
 The wizard lets you skip the username and password. Port 8183 is published on
-your network, so skipping it leaves anyone who can reach that port able to queue
-changes to your library.
+your network unless you close it, so skipping it leaves anyone who can reach
+that port able to queue changes to your library. With the port closed, the other
+applications on this Home Assistant can still reach it; see Ingress.
 
 ## Configuration
 
@@ -40,8 +41,10 @@ prefix, shown as **Hostname** on its Info page.
 Muxarr asks for its own address too, as **Muxarr URL** in the setup wizard and
 under **Settings → Integrations**, and Sonarr and Radarr call its webhook at
 that address. Use `http://2dd33fbd-muxarr:8183`, which reaches Muxarr over the
-internal network whether port 8183 is open or closed. The `http://muxarr:8183`
-its hint suggests is a Docker Compose name and resolves to nothing here.
+internal network whether port 8183 is open or closed. The wizard fills in the
+address you opened it at, which through ingress is a Home Assistant address
+Sonarr and Radarr cannot use, so replace it. The `http://muxarr:8183` its hint
+suggests is a Docker Compose name and resolves to nothing here.
 
 Then create a profile naming the directories to watch and the languages to keep.
 Scan, preview what would change, and queue the files.
@@ -63,6 +66,55 @@ setup and after it, without asking Sonarr or Radarr anything, so neither of them
 being down counts against it. After a start, failures count only once Muxarr has
 answered or five minutes have passed, because after an update it updates its
 database before it answers. It is off by default.
+
+## Ingress
+
+Muxarr is served through Home Assistant's ingress, so it opens inside Home
+Assistant and comes along wherever Home Assistant does, Home Assistant Cloud
+included. Turn on **Show in sidebar** on the application's page to keep it a
+click away. Ingress is authenticated by Home Assistant, which lets only
+administrators in.
+
+Ingress needs port 8183 neither open nor closed. Where it is open, it keeps
+working alongside ingress, for the browser at home and a reverse proxy in front
+of Muxarr. Sonarr and Radarr call the webhook on port 8183 over Home Assistant's
+internal network, at `http://2dd33fbd-muxarr:8183`, which works whether the port
+is open on the host or closed, so closing it changes nothing for them.
+
+Muxarr has no setting for serving it under a path, which is what ingress does:
+it puts Muxarr at `/api/hassio_ingress/<token>`, and Muxarr writes its links,
+its redirects and the pages it moves to from the root of the host. So nginx
+answers ingress on port 8184, inside the application only. It writes the ingress
+path into the page as its base, and into Muxarr's redirects and its sign-in
+cookie, and adds a short script to the page that puts the path in front of every
+link and page change Muxarr makes from the root. Muxarr itself still serves at
+the root on 8183, which is why the published port sees no difference.
+
+Three things follow from that:
+
+- **Muxarr's own sign-in comes on top of Home Assistant's** when a username and
+  password were set in the wizard. Ingress shows Muxarr's sign-in page the first
+  time, and the browser keeps the session for 30 days after that, separately for
+  each address Home Assistant is opened at. Through ingress, Muxarr cannot tell
+  one browser from another, so five wrong passwords in 15 minutes lock everyone
+  out of signing in there for that long, while the published port is unaffected.
+- **"Trust local network" lets ingress in without Muxarr's sign-in**, because
+  ingress reaches Muxarr from inside Home Assistant. Home Assistant already let
+  only administrators in, so that saves a step without opening anything there.
+  The setting lets in every local address on the published port too, so it is a
+  choice about your network as well, not only about ingress.
+- **A link Muxarr's script misses leaves ingress**, and Home Assistant answers
+  it with a page of its own. Should that happen after an update, go back with
+  the browser and use Muxarr's menu, or open port 8183, and open an issue.
+
+Phone apps and other tools cannot use ingress, because it needs a Home Assistant
+session in a browser. They still work on the published port.
+
+## Ports
+
+| Port | What it is                                                                                     |
+| ---- | ---------------------------------------------------------------------------------------------- |
+| 8183 | The web interface, and the webhook Sonarr and Radarr call. Ingress does not need it to be open |
 
 ## What it does to a file
 
