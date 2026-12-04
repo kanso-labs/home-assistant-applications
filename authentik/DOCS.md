@@ -11,25 +11,37 @@ total, already running Home Assistant, is not enough.
 
 1. Add this repository to your Home Assistant instance.
 2. Install the "Authentik" application.
-3. Set `bootstrap_password`, and optionally `bootstrap_email`, before the first
-   start. The email field shows once **Show unused optional configuration
-   options** is on. See below if you would rather not.
+3. Set `base_url` and `bootstrap_password`, and optionally `bootstrap_email`,
+   before the first start. The URL and email fields show once **Show unused
+   optional configuration options** is on. See below if you would rather not.
 4. Start it. The first boot runs every database migration and imports the
    default flows, which takes a few minutes; later ones are much quicker.
 5. Select **Open Web UI**, which opens Authentik through ingress, or open port
    9000, and log in as `akadmin`.
 6. Clear `bootstrap_password` from the configuration.
-7. In Authentik's Admin interface, under **System → Settings**, set **Base URL**
-   to the address people reach Authentik at, with no path after it, such as
-   `https://auth.example.com`, or `http://<host>:9000` when you open it by
-   address. Until it is set, Authentik logs `Base URL is not configured` on
-   every start, and upstream says it becomes required in 2026.11.
 
 If you start it without a bootstrap password, go to
-`http://<host>:9000/if/flow/initial-setup/` instead and set one there. That page
-exists only until the account has a password.
+`http://<host>:9000/if/flow/initial-setup/` instead and set one there, along
+with the Base URL, which that page asks for. It fills the field in from the
+address you opened it at, which is why it is opened at port 9000 rather than
+through ingress, where it would offer Home Assistant's address. That page exists
+only until the account has a password.
 
 ## Configuration
+
+### Option: `base_url`
+
+The address people reach Authentik at, with no path after it, such as
+`https://auth.example.com`, or `http://<host>:9000` when you open it by address.
+Authentik keeps it as the **Base URL** setting, under **System → Settings** in
+its Admin interface, and since 2026.11 it will not start once it is set up and
+that setting is empty.
+
+The option only fills the setting while it is empty, so it is what a first start
+with a bootstrap password needs, and it never overrides a Base URL saved in the
+Admin interface. Change the address there rather than here. It is not ingress's
+address: that is Home Assistant's, and nginx gives Authentik the path it needs
+under it on its own.
 
 ### Option: `bootstrap_password` and `bootstrap_email`
 
@@ -199,6 +211,12 @@ the changelog.
 If an update does stop on that message, restoring the backup taken before it
 brings Authentik back as it was. Open an issue then, since the release in
 between can no longer be installed from the store.
+
+Since 2026.11 Authentik also stops at start when its **Base URL** setting is
+empty, logging `No base URL is configured. Set AUTHENTIK_WEB__BASE_URL`. That
+variable is the `base_url` option here: set it and start Authentik again. An
+install that set the Base URL under **System → Settings** before updating, as
+the installation steps asked before 2026.11, never sees the message.
 
 PostgreSQL stays on 17, and takes the updates within 17 that come with each
 release of this application. A database can only be opened by the major version

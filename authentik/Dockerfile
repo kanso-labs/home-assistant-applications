@@ -87,30 +87,44 @@ RUN \
 # Copy root filesystem
 COPY rootfs /
 
-# Ingress rewrites a few addresses Authentik writes out whole, by their exact
-# text: the base header_js.html writes into every page, and two places the
-# interfaces' scripts send the browser to without that base. sub_filter matches
-# nothing silently, so a release that rewords one would leave ingress sending
+# Ingress rewrites the base Authentik writes into every page, in the two meta
+# tags of header_js.html, and the interfaces' scripts build every address from
+# it: the API, the websocket, the login flow they send a signed-out browser to,
+# the other interface and their own assets. sub_filter matches nothing
+# silently, so a release that moved the base out of those tags, or scripts that
+# went back to an address written from the root, would leave ingress sending
 # the browser to Home Assistant's own root while the published port, the health
-# check and every other check here stayed green. This looks for each one in the
-# files the image ships and fails the build when one has gone, which is the
-# moment to look at rootfs/etc/nginx/nginx.conf again. nginx -t then reads that
+# check and every other check here stayed green. So this fails the build when
+# the template no longer holds either tag as nginx expects it, when the scripts
+# no longer read the relative base from its tag or build the login flow's
+# address from the base, and when the two root addresses 2026.8 wrote out whole,
+# which nginx rewrote until 2026.11, come back. Any of those is the moment to
+# look at rootfs/etc/nginx/nginx.conf again. nginx -t then reads that
 # configuration with the nginx just installed.
 RUN \
   for pattern in \
-    '"/flows/-/default/authentication/"' \
-    'window.location.assign("/if/user/")' \
+    '<meta name="ak-base-url" content="{{ base_url }}">' \
+    '<meta name="ak-base-url-rel" content="{{ base_url_rel }}">' \
+  ; do \
+    grep -q -F -e "${pattern}" /authentik/core/templates/base/header_js.html \
+      || { echo "header_js.html no longer holds ${pattern}" >&2; exit 1; }; \
+  done \
+  && for pattern in \
+    'BaseURLRel:"ak-base-url-rel"' \
+    '.api.base}flows/-/default/authentication/`' \
   ; do \
     grep -r -q -F --include='*.js' -e "${pattern}" /web/dist \
       || { echo "Authentik's scripts no longer hold ${pattern}" >&2; exit 1; }; \
   done \
   && for pattern in \
-    'base: "{{ base_url }}",' \
-    'relBase: "{{ base_url_rel }}",' \
+    '"/flows/-/default/authentication/"' \
+    'window.location.assign("/if/user/")' \
   ; do \
-    grep -q -F -e "${pattern}" /authentik/core/templates/base/header_js.html \
-      || { echo "header_js.html no longer holds ${pattern}" >&2; exit 1; }; \
+    if grep -r -q -F --include='*.js' -e "${pattern}" /web/dist; then \
+      echo "Authentik's scripts hold ${pattern} again" >&2; exit 1; \
+    fi; \
   done \
+  && echo "Authentik's page template and scripts take the base ingress rewrites" \
   && nginx -t -q
 
 # s6-overlay is pid 1 here, in place of the image's own dumb-init and `ak`

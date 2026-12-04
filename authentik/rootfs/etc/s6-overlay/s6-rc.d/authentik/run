@@ -82,6 +82,16 @@ if bashio::config.has_value 'cookie_domain'; then
   export AUTHENTIK_COOKIE_DOMAIN
 fi
 
+# Since 2026.11 Authentik refuses to start once it is set up and its Base URL
+# system setting is empty, and setting it is a step of the initial setup flow
+# that the bootstrap options skip. AUTHENTIK_WEB__BASE_URL is only read while the
+# setting is empty, to fill it, so this never overrides what was saved in the
+# admin interface.
+if bashio::config.has_value 'base_url'; then
+  AUTHENTIK_WEB__BASE_URL=$(bashio::config 'base_url')
+  export AUTHENTIK_WEB__BASE_URL
+fi
+
 # Only read on the very first start, when the akadmin user is created. Setting
 # them afterwards changes nothing, which is why DOCS.md says to clear them.
 if bashio::config.has_value 'bootstrap_email'; then

@@ -27,9 +27,9 @@ map:
     type: app_config
 name: Authentik
 options:
-  # bootstrap_email has no default on purpose. Supervisor checks a default
-  # against its type, and an empty string is not an email address, so an
-  # install that left the field blank refused to start.
+  # base_url and bootstrap_email have no default on purpose. Supervisor checks
+  # a default against its type, and an empty string is neither a URL nor an
+  # email address, so an install that left the field blank refused to start.
   bootstrap_password: ''
   cookie_domain: ''
   log_level: info
@@ -37,7 +37,11 @@ panel_icon: 'mdi:shield-account'
 ports:
   9000/tcp: 9000
   9443/tcp: 9443
+# The Configuration tab shows these in this order: the address first, which
+# Authentik 2026.11 needs before it starts, then the first administrator's
+# credentials, which go with it on a first start, then the rest.
 schema:
+  base_url: url?
   bootstrap_email: email?
   bootstrap_password: password?
   cookie_domain: str?
