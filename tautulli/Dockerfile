@@ -16,7 +16,7 @@ ARG TAUTULLI_VERSION=2.19.1
 # uses to encrypt what it sends to the Tautulli Remote app. Without it those
 # notifications go out in the clear. Its own image installs the same package.
 # renovate: datasource=pypi depName=cryptography
-ARG CRYPTOGRAPHY_VERSION=51.0.0
+ARG CRYPTOGRAPHY_VERSION=51.0.1
 
 # Tautulli takes this for a Docker install: its updater stands down, and the
 # settings the container decides, the port and the directories, are shown but
