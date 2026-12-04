@@ -1,0 +1,10 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Muxarr
+# Runs nginx, which serves Muxarr to ingress on 8184
+# ==============================================================================
+
+bashio::log.info 'Starting nginx...'
+
+exec nginx

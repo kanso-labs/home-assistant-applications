@@ -30,10 +30,13 @@ ARG BASHIO_VERSION=0.20.0
 RUN \
   `# curl is already here, installed by the image to fetch MKVToolNix's` \
   `# signing key, and jq is what bashio reads options with. xz unpacks the s6` \
-  `# tarballs.` \
+  `# tarballs. nginx is what ingress reaches, on a port of its own; the` \
+  `# configuration its package ships is replaced by the one in rootfs/, which` \
+  `# serves nothing else.` \
   apt-get update \
   && apt-get install --assume-yes --no-install-recommends \
     jq \
+    nginx \
     xz-utils \
   && rm -f -r /var/lib/apt/lists/* \
   \
@@ -81,7 +84,8 @@ ENTRYPOINT ["/init"]
 # setup and after it, whether or not a login was set up. Its own /health sits
 # behind the redirects every other page does, to /setup until setup is done and
 # to /login while a login is on and the local network is not trusted, and curl
-# counts a redirect as a pass.
+# counts a redirect as a pass. It is asked on 8183 directly, which nginx is not
+# in front of.
 #
 # Muxarr updates its database before it starts listening, copying it aside
 # first and compacting it after, so the first start after an update takes

@@ -7,6 +7,10 @@ description:
   rather than re-encodes, so a file is rewritten in about a minute with no loss
   of quality, and Sonarr and Radarr can hand it new imports as they arrive.
 image: 'ghcr.io/kanso-labs/home-assistant-application-muxarr'
+# nginx answers ingress on a port of its own and keeps Muxarr's pages under the
+# path ingress serves them at, see DOCS.md.
+ingress: true
+ingress_port: 8184
 init: false
 map:
   - read_only: false
@@ -21,6 +25,7 @@ map:
 name: Muxarr
 options:
   umask: '022'
+panel_icon: 'mdi:movie-filter'
 ports:
   8183/tcp: 8183
 schema:
@@ -28,4 +33,3 @@ schema:
 slug: muxarr
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/muxarr'
 version: '1.0.11' # x-release-please-version
-webui: 'http://[HOST]:[PORT:8183]'
