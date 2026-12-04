@@ -32,4 +32,4 @@ schema:
   umask: match(^[0-7]{3,4}$)
 slug: muxarr
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/muxarr'
-version: '1.0.11' # x-release-please-version
+version: '1.1.0' # x-release-please-version

@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.2](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.1...n8n-v1.9.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.7 ([#1257](https://github.com/kanso-labs/home-assistant-applications/issues/1257)) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+
+
+### Upstream changes
+
+* **v2.50.7:** [**core:** Catch throwing non-enumerable cause getters in Error transfer](https://github.com/n8n-io/n8n/issues/46218) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+* **v2.50.7:** [**core:** Expose the agent service accounts flag to the editor](https://github.com/n8n-io/n8n/issues/46263) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+* **v2.50.7:** [**core:** Manage the data redaction enforcement scope with an environment variable](https://github.com/n8n-io/n8n/issues/46064) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+* **v2.50.7:** [**core:** Only clear leader key on shutdown if this instance still holds it](https://github.com/n8n-io/n8n/issues/46044) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+* **v2.50.7:** [**core:** Pass a host context from an agent run to its tool handlers](https://github.com/n8n-io/n8n/issues/46264) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+* **v2.50.7:** [**core:** Validate the resolved request target before dispatch](https://github.com/n8n-io/n8n/issues/46080) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+* **v2.50.7:** [**editor:** Make QuickJS the default expression engine of the editor](https://github.com/n8n-io/n8n/issues/46344) ([7306adb](https://github.com/kanso-labs/home-assistant-applications/commit/7306adb5884d72c824ba1226444a05a8306f8506))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.3 ([#1256](https://github.com/kanso-labs/home-assistant-applications/issues/1256)) ([840b991](https://github.com/kanso-labs/home-assistant-applications/commit/840b991891b5874060cfa96b52b10a37a4bf6d52))
+
 ## [1.9.1](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.0...n8n-v1.9.1) (2026-12-03)
 
 

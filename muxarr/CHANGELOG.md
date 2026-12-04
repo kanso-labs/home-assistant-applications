@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.11...muxarr-v1.1.0) (2026-12-04)
+
+
+### Features
+
+* **muxarr:** open Muxarr through ingress ([#1261](https://github.com/kanso-labs/home-assistant-applications/issues/1261)) ([2ad43fa](https://github.com/kanso-labs/home-assistant-applications/commit/2ad43faff9402cf166820165734ce103b182b356))
+
 ## [1.0.11](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.10...muxarr-v1.0.11) (2026-12-04)
 
 
