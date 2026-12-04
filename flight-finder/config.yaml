@@ -11,12 +11,17 @@ description:
 # it is told this machine's IPv4 addresses. See DOCS.md.
 hassio_api: true
 image: 'ghcr.io/kanso-labs/home-assistant-application-flight-finder'
+# nginx answers ingress on a port of its own and keeps Flight Finder's pages
+# under the path ingress serves them at, see DOCS.md.
+ingress: true
+ingress_port: 3004
 init: false
 name: Flight Finder
 options:
   access_password: ''
   addresses: []
   admin_profile: Admin
+panel_icon: 'mdi:airplane-search'
 ports:
   3003/tcp: 3003
 # The Configuration tab lists the options in the order the schema declares
@@ -33,4 +38,3 @@ slug: flight-finder
 timeout: 120
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/flight-finder'
 version: '1.1.6' # x-release-please-version
-webui: 'http://[HOST]:[PORT:3003]'

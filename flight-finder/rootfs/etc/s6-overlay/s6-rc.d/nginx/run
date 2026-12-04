@@ -1,0 +1,10 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Flight Finder
+# Runs nginx, which serves Flight Finder to ingress on 3004
+# ==============================================================================
+
+bashio::log.info 'Starting nginx...'
+
+exec nginx

@@ -40,7 +40,7 @@ one's `DOCS.md` covers its options, what it maps, and how it is backed up.
 | [Configarr](./configarr)                             | Syncs TRaSH Guides and Recyclarr templates into Sonarr, Radarr and Prowlarr.                                             | None                |
 | [ConvertX](./convertx)                               | Converts documents, ebooks, images, audio and video between hundreds of formats in the browser.                          | Ingress, port 3000  |
 | [FlareSolverr](./flaresolverr)                       | Proxy that solves the challenges standing between the arr applications and their indexers.                               | None                |
-| [Flight Finder](./flight-finder)                     | Tracks flight, hotel and car rental prices, with price history and alerts when they drop.                                | Port 3003           |
+| [Flight Finder](./flight-finder)                     | Tracks flight, hotel and car rental prices, with price history and alerts when they drop.                                | Ingress, port 3003  |
 | [Grimmory](./grimmory)                               | Library for your ebooks, comics and audiobooks, with a browser reader and Kobo and KOReader sync.                        | Ingress, port 6060  |
 | [Immich](./immich)                                   | Backs up the photos and videos on your phones, grouping faces and finding photos by what is in them.                     | Port 2283           |
 | [Immich Machine Learning](./immich-machine-learning) | Face recognition and smart search for Immich, on an Intel GPU through OpenVINO.                                          | None                |
