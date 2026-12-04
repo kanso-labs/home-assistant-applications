@@ -128,13 +128,20 @@ if (( ${#addresses[@]} > 0 )); then
       break
     fi
   done
-  SIDEDOOR_PASSWORD_ORIGINS="$(printf '%s\n' "${addresses[@]}" | jq -R . | jq -c -s 'unique')"
-  export APP_URL SIDEDOOR_PASSWORD_ORIGINS
-  bashio::log.info "Flight Finder accepts sign-ins at $(jq -r 'join(", ")' <<< "${SIDEDOOR_PASSWORD_ORIGINS}")"
+  export APP_URL
+  bashio::log.info "Flight Finder accepts sign-ins at $(printf '%s\n' "${addresses[@]}" | jq -R . | jq -r -s 'unique | join(", ")'), and through ingress"
   bashio::log.info "Its main address is ${APP_URL}"
 else
-  bashio::log.warning 'Flight Finder is published on no port and no other address is set, so it accepts sign-ins nowhere. Set one in the Configuration tab.'
+  bashio::log.info 'Flight Finder is published on no port and no other address is set, so it accepts sign-ins through ingress alone'
 fi
+
+# Ingress reaches Flight Finder through nginx, which presents every request to
+# it as coming from this one address, whichever one Home Assistant itself was
+# opened at. It is never the main address, which alerts link to and which has
+# to be one a browser can reach. See /etc/nginx/nginx.conf.
+addresses+=('http://flight-finder.ingress.invalid')
+SIDEDOOR_PASSWORD_ORIGINS="$(printf '%s\n' "${addresses[@]}" | jq -R . | jq -c -s 'unique')"
+export SIDEDOOR_PASSWORD_ORIGINS
 
 # The Claude Code and Codex CLIs are left out. Their logins can only be copied
 # in from a computer's home directory, which a Home Assistant application has

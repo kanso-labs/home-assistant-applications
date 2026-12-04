@@ -37,9 +37,13 @@ ARG VALKEY_VERSION=9.0.8-r0
 USER root
 
 RUN \
+  `# nginx is what ingress reaches, on a port of its own; the configuration` \
+  `# its package ships is replaced by the one in rootfs/, which serves nothing` \
+  `# else.` \
   apk add --no-cache \
     bash \
     jq \
+    nginx \
     "postgresql17=${POSTGRESQL_VERSION}" \
     "postgresql17-client=${POSTGRESQL_VERSION}" \
     "valkey=${VALKEY_VERSION}" \
@@ -93,7 +97,8 @@ ENTRYPOINT ["/init"]
 # for PostgreSQL instead. /api/health answers 503 while PostgreSQL or Valkey
 # cannot be reached, so with the watchdog on, either of them hanging restarts
 # the application as well. Supervisor shows the application as starting until
-# the first result arrives.
+# the first result arrives. It is asked on 3003 directly, which nginx is not in
+# front of.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=5 \
   CMD curl -f -s -S -o /dev/null http://127.0.0.1:3003/api/health || exit 1
 
