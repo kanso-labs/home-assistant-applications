@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.10](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.9...muxarr-v1.0.10) (2026-12-04)
+
+
+### Bug Fixes
+
+* update ghcr.io/kirovair/muxarr docker tag to v0.9.21 ([#1251](https://github.com/kanso-labs/home-assistant-applications/issues/1251)) ([4be24cb](https://github.com/kanso-labs/home-assistant-applications/commit/4be24cbef92a23a7df5fc158f028b00541a87488))
+
+
+### Upstream changes
+
+* **v0.9.21:** ["Save as files" has a switch "Keep the region in file names". With it on, a Brazilian Portuguese subtitle is saved as `Movie.pt-BR.srt` instead of `Movie.pt.srt`, the name Bazarr uses, so Bazarr does…](https://github.com/KirovAir/muxarr/issues/83) ([4be24cb](https://github.com/kanso-labs/home-assistant-applications/commit/4be24cbef92a23a7df5fc158f028b00541a87488))
+* **v0.9.21:** A template with `{trackname}` in it kept adding to the name on every scan, and the file kept coming back for conversion ([4be24cb](https://github.com/kanso-labs/home-assistant-applications/commit/4be24cbef92a23a7df5fc158f028b00541a87488))
+* **v0.9.21:** A track name template no longer leaves a loose separator or empty brackets behind when a placeholder is empty ([4be24cb](https://github.com/kanso-labs/home-assistant-applications/commit/4be24cbef92a23a7df5fc158f028b00541a87488))
+* **v0.9.21:** Scans skip the Samba and Unraid recycle folders (`.recycle`, `.Recycle.Bin`) ([4be24cb](https://github.com/kanso-labs/home-assistant-applications/commit/4be24cbef92a23a7df5fc158f028b00541a87488))
+* **v0.9.21:** The loading overlay over a list is dark on the dark theme ([4be24cb](https://github.com/kanso-labs/home-assistant-applications/commit/4be24cbef92a23a7df5fc158f028b00541a87488))
+
 ## [1.0.9](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.8...muxarr-v1.0.9) (2026-12-03)
 
 
