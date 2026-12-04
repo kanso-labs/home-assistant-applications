@@ -1,4 +1,12 @@
 configuration:
+  base_url:
+    description: >-
+      O endereço pelo qual as pessoas acessam o Authentik, sem caminho depois
+      dele, como https://auth.example.com ou http://192.168.1.10:9000. O
+      Authentik o lê apenas enquanto sua própria configuração de URL base está
+      vazia, e não inicia sem uma depois de configurado. Defina-o junto com a
+      senha do primeiro administrador.
+    name: URL base
   bootstrap_email:
     description: >-
       Endereço de email do primeiro administrador, lido apenas quando essa conta

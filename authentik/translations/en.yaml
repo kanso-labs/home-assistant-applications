@@ -1,4 +1,11 @@
 configuration:
+  base_url:
+    description: >-
+      The address people reach Authentik at, with no path after it, such as
+      https://auth.example.com or http://192.168.1.10:9000. Authentik reads it
+      only while its own Base URL setting is empty, and will not start once set
+      up without one. Set it with the first administrator's password.
+    name: Base URL
   bootstrap_email:
     description: >-
       Email address for the first administrator, read only when that account is
