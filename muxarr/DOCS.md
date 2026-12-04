@@ -75,9 +75,9 @@ included. Turn on **Show in sidebar** on the application's page to keep it a
 click away. Ingress is authenticated by Home Assistant, which lets only
 administrators in.
 
-Ingress needs port 8183 neither open nor closed. Where it is open, it keeps
-working alongside ingress, for the browser at home and a reverse proxy in front
-of Muxarr. Sonarr and Radarr call the webhook on port 8183 over Home Assistant's
+Ingress works with port 8183 open or closed. Where it is open, it keeps working
+alongside ingress, for the browser at home and a reverse proxy in front of
+Muxarr. Sonarr and Radarr call the webhook on port 8183 over Home Assistant's
 internal network, at `http://2dd33fbd-muxarr:8183`, which works whether the port
 is open on the host or closed, so closing it changes nothing for them.
 
