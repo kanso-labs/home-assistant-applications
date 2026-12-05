@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v1.2.0...wallos-v1.2.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* update bellamy/wallos docker tag to v5.13.1 ([#1265](https://github.com/kanso-labs/home-assistant-applications/issues/1265)) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+
+
+### Upstream changes
+
+* **v5.13.1:** [**security:** centralize logo URL fetching and normalize scheme when pinning port to prevent SSRF bypass](https://github.com/ellite/Wallos/commit/77e981386a53a28ba359a9bce1f9df92f145e554) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+* **v5.13.1:** [**security:** check ownership of the edited subscription before rewriting its payer and category links](https://github.com/ellite/Wallos/commit/77e981386a53a28ba359a9bce1f9df92f145e554) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+* **v5.13.1:** [**security:** end other signed-in sessions when the password is changed or reset](https://github.com/ellite/Wallos/commit/77e981386a53a28ba359a9bce1f9df92f145e554) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+* **v5.13.1:** [**security:** escape currency symbol in iCal exports to prevent CRLF injection](https://github.com/ellite/Wallos/commit/77e981386a53a28ba359a9bce1f9df92f145e554) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+* **v5.13.1:** [**security:** escape OIDC-provided usernames at storage and on cron and header output](https://github.com/ellite/Wallos/commit/77e981386a53a28ba359a9bce1f9df92f145e554) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+* **v5.13.1:** [**security:** invalidate stale sessions of deleted accounts and stop reusing user ids](https://github.com/ellite/Wallos/commit/77e981386a53a28ba359a9bce1f9df92f145e554) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+* **v5.13.1:** [**security:** use a calendar-only token in the iCal export URL instead of the API key](https://github.com/ellite/Wallos/commit/77e981386a53a28ba359a9bce1f9df92f145e554) ([f1585e1](https://github.com/kanso-labs/home-assistant-applications/commit/f1585e12b3ca958f5096122c8b502758f179ac5b))
+
 ## [1.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v1.1.0...wallos-v1.2.0) (2026-11-29)
 
 
