@@ -5,7 +5,8 @@
 #
 # The first runs the logic tests in test-frigate-backup/ inside the image, with
 # the rclone it ships: the hour boundary, restarts, a failed clip, retention,
-# the sensor and the notification, and secrets kept out of every message.
+# the backfill, the sensor and the notifications, and secrets kept out of every
+# message.
 #
 # The second boots the image as Home Assistant would, against stand-ins on a
 # private Docker network: a Frigate at ccab4aaf-frigate:5000 that builds each

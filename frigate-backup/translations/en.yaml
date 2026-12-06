@@ -1,4 +1,10 @@
 configuration:
+  backfill:
+    description: >-
+      Once, back up the recordings Frigate already held when this application
+      first started, as one video per hour, oldest first, in the time the live
+      backup leaves over. It remembers when it has finished.
+    name: Back up older recordings
   cameras:
     description: >-
       The Frigate cameras to back up, by the name Frigate gives them, such as

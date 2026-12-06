@@ -73,3 +73,6 @@ node_modules/
 
 # The GitHub Pages site is generated from the applications at deploy time.
 _site/
+
+# Python writes these when the tests run.
+__pycache__/

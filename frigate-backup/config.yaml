@@ -20,6 +20,7 @@ map:
     type: media
 name: Frigate Backup
 options:
+  backfill: false
   cameras: []
   consolidate_hourly: true
   frigate_url: 'http://ccab4aaf-frigate:5000'
@@ -38,6 +39,7 @@ schema:
   interval_minutes: int(1,60)
   consolidate_hourly: bool
   retention_days: int(1,3650)
+  backfill: bool
   log_level: list(trace|debug|info|notice|warning|error|fatal)
 slug: frigate-backup
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/frigate-backup'

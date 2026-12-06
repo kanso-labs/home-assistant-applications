@@ -117,6 +117,7 @@ cameras: []
 interval_minutes: 2
 consolidate_hourly: true
 retention_days: 30
+backfill: false
 log_level: info
 ```
 
@@ -168,7 +169,16 @@ Once a day, the videos and segments older than that go to the remote's trash.
 The days are counted back from the newest hour in the remote; see
 [Retention](#retention).
 
-### Option: `log_level`
+### Option: `backfill`
+
+Off by default. On, the application backs up, once, the recordings Frigate
+already held from before the first hour it watched, which it would otherwise
+never copy: on its first start it begins at the hour before. See
+[Backfilling older recordings](#backfilling-older-recordings) for how.
+
+It runs once. When it has finished, the application remembers it, raises a
+notification saying so, and leaving the option on does nothing more. Turned off
+part way, it pauses, and turned on again it goes on from where it stopped.
 
 How much the log says. `info`, the default, says what was copied and uploaded,
 and why anything failed. `debug` adds what each cycle found, and `trace` the
@@ -279,6 +289,67 @@ That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
 keeps the trash, which is 30 days.
 
+### Backfilling older recordings
+
+With [`backfill`](#option-backfill) on, the application lists, once, every hour
+of every camera it backs up that Frigate holds from before the first hour the
+application watched. That first hour is kept since the backfill was added; an
+install from before then takes the oldest hour of its own layout in the remote.
+From that hour on, the hours belong to the ordinary backup.
+
+It then takes the hours oldest first, since Frigate deletes the oldest first,
+and turns each straight into its hourly video, named and placed like any other,
+`<camera>/<local date>/<HH>h.mp4`, and made and checked the same way. Its
+10-second segments are not uploaded. An hour is skipped, and counted, when:
+
+- its video is already in the remote;
+- Frigate deleted all of it, before its turn or while it was being uploaded;
+- it is already older than [`retention_days`](#option-retention_days), which
+  would delete it the next day;
+- its camera is no longer backed up.
+
+Frigate deletes an hour a segment at a time, not all at once: past the days it
+keeps continuous recording, the segments without motion go and those with motion
+stay. When it deletes part of an hour while that hour is being uploaded, the
+hour goes to the end of the list, by which time Frigate is done with it, and its
+video is made of what is left. If Frigate deletes part of it again then, what it
+still holds goes up as segments to `segments/<date>/<hour>/<camera>/`, so
+nothing Frigate kept is lost. That hour is counted as uploaded in part, not as
+failed, since nothing is wrong with making videos. Segments a first try copied
+stay where they are, since they can hold footage Frigate has deleted since.
+
+An hour whose video cannot be made is tried in the next cycle, and again in the
+one after. If the third attempt fails too, its segments go up to
+`segments/<date>/<hour>/<camera>/` instead, as the ordinary backup leaves an
+hour it gave up on, so nothing is lost. The hour is named in the notification
+**Frigate Backup is not making hourly videos** until those segments are past the
+retention. With `consolidate_hourly` off, the backfill copies segments, as the
+ordinary backup does. An hour whose segments fail to copy three times is given
+up on, so that it does not hold back the older hours Frigate is about to delete,
+and the final notification names it.
+
+**The ordinary backup comes first.** The backfill uploads at most one hour each
+cycle, after everything else the cycle had to do, and only when the ordinary
+backup is caught up: every copy of the cycle made, no footage failing, no hourly
+video waiting to be made, and the cycle still inside half its interval. A camera
+that has stopped recording does not count as footage failing here: the ordinary
+backup has nothing of it to copy, and Frigate goes on deleting the oldest hours
+all the same. Hours skipped because their video is already in the remote are
+held to the same half interval, so a long run of them never delays the next
+copy. While the backfilled hour's video streams, which can take several minutes,
+the new segments of the hours being recorded are copied every interval, as the
+cycle would have, so the remote falls no further behind than usual. A backfill
+of 14 days of one camera is about 340 hours, so it takes at least half a day at
+the default interval, and longer while the ordinary backup is busy.
+
+Backfilled hours follow the same retention as every other, by the hour in their
+names. Progress is kept in `/data/state.json`, so a restart goes on from the
+hour it stopped at. The log has one line per hour, and the sensor's `backfill_`
+fields count the hours. When the last hour is done, a notification, **Frigate
+Backup finished the backfill**, says how many hours went up, how many were
+skipped and why, which hours went up in part, which had no video made, and which
+could not be uploaded at all.
+
 ## Getting footage back
 
 Everything in the remote plays on its own, as ordinary MP4 files: the hourly
@@ -315,6 +386,12 @@ The application keeps a sensor up to date after every cycle:
 | `last_upload_file`            | The last file uploaded                                                   |
 | `newest_segment`              | Each camera's newest finished segment in Frigate's recordings            |
 | `open_hours`                  | Hours copied but not yet turned into a video                             |
+| `backfill_status`             | `off`, `waiting`, `running`, `paused` or `finished`; see the backfill    |
+| `backfill_hours_done`         | Hours the backfill has uploaded                                          |
+| `backfill_hours_left`         | Hours the backfill still has to look at                                  |
+| `backfill_hours_skipped`      | Hours the backfill skipped: already there, deleted or too old            |
+| `backfill_hours_failed`       | Hours whose video the backfill could not make, or that it gave up on     |
+| `backfill_hours_thinned`      | Hours Frigate deleted part of twice, whose remaining segments went up    |
 
 `lag_minutes` stays at 0 while every cycle copies what it finds, and grows by
 the minute while they fail, so it is what to build an automation on. The sensor
@@ -356,6 +433,12 @@ tried. An hour given up on stops being named about when its segments are past
 the retention. A camera stops being named when it is no longer backed up. The
 notification is dismissed when no hour is left to name, or once
 `consolidate_hourly` is turned off.
+
+`backfill_status` is `off` while the option is off and the backfill has not
+begun, `waiting` once it is on and before the first cycle that leaves it time,
+`running` while it has hours left, `paused` when the option is turned off part
+way, and `finished` for good once it is done. The four counts are empty until it
+begins.
 
 ## Storage
 
