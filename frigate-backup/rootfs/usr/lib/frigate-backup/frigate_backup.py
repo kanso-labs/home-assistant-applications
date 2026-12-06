@@ -13,7 +13,9 @@ Every cycle, a few minutes apart, this:
    its own layout that are past the retention, judged by the dates in their
    names and counted back from the newest hour the remote holds;
 4. reports what it did to Home Assistant, as a sensor, and raises a persistent
-   notification when footage has not reached the remote for half an hour.
+   notification when footage has not reached the remote for half an hour,
+   whether copies fail or Frigate has stopped writing it, and another when
+   hourly videos have stopped being made.
 
 What it has done is kept in /data/state.json, so a restart neither does an hour
 twice nor skips one. Nothing it logs or reports carries a secret out of
@@ -59,6 +61,16 @@ RETRY_MAX = dt.timedelta(minutes=60)
 # How long footage has to keep failing to reach the remote before Home
 # Assistant is told.
 NOTIFY_AFTER = dt.timedelta(minutes=30)
+# How long a camera Frigate records continuously can go without a new segment
+# before the recordings themselves count as having stopped.
+STALE_AFTER = dt.timedelta(minutes=30)
+# A retention run that failed is tried again after this long, not every cycle.
+RETENTION_RETRY = dt.timedelta(hours=1)
+# The most days of hours one retention run deletes, the oldest first. A run in
+# step with the clock deletes one day, so this only bites after an outage, a
+# lower retention_days, or a clock that jumped forward, and then it gives
+# whoever reads the log days to notice before a week more goes.
+RETENTION_CAP = dt.timedelta(days=7)
 # The suffix of a video while it is uploaded and checked, before it is moved to
 # its own name.
 PARTIAL = '.partial'
@@ -70,6 +82,13 @@ DURATION_RATIO = 0.8
 
 ENTITY_ID = 'sensor.frigate_backup'
 NOTIFICATION_ID = 'frigate_backup_failing'
+VIDEO_NOTIFICATION_ID = 'frigate_backup_videos'
+# What a call to Home Assistant can raise: no answer, an answer that is not
+# JSON, or one that breaks off part way.
+HA_ERRORS = (OSError, ValueError, http.client.HTTPException)
+# Frigate's own folders are named by date, and segments/ is this
+# application's, so a camera of that name could never be told apart from it.
+RESERVED_CAMERA = 'segments'
 
 LOG_LEVELS = ['trace', 'debug', 'info', 'notice', 'warning', 'error', 'fatal']
 
@@ -504,6 +523,26 @@ def segment_seconds(names):
     return sum(g if g <= 2 * usual else usual for g in gaps) + usual
 
 
+def records_continuously(camera):
+    """Whether Frigate's /api/config says a camera keeps every segment.
+
+    The config Frigate serves is the one it runs with, so a camera or its
+    recording turned off at runtime, from Home Assistant or MQTT, reads as off
+    here too. A camera that keeps only the segments with motion, or with an
+    alert or a detection in them, can rightly write none for hours, so only one
+    that keeps them all is expected to write one every few seconds.
+    """
+    if not isinstance(camera, dict) or camera.get('enabled', True) is False:
+        return False
+    record = camera.get('record') or {}
+    if not record.get('enabled'):
+        return False
+    try:
+        return float((record.get('continuous') or {}).get('days') or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 # --------------------------------------------------------------------------
 # The backup
 
@@ -558,6 +597,7 @@ class Backup:
         )
         self.stopping = False
         self.child = None
+        self.warned = set()
 
     def stop(self):
         """Asks the cycle to end between two hours, and ends rclone's run.
@@ -688,7 +728,7 @@ class Backup:
         names = [self.settings.timezone]
         try:
             names.insert(0, self.home_assistant('GET', 'config').get('time_zone'))
-        except (OSError, ValueError, AttributeError) as error:
+        except (*HA_ERRORS, AttributeError) as error:
             self.log.debug(f'Could not read the time zone from Home Assistant: {error}')
         for name in names:
             if not name:
@@ -703,13 +743,17 @@ class Backup:
         self.log.warning('No time zone known yet, so hourly videos wait for one')
         return None
 
-    def load_frigate_cameras(self):
+    def load_frigate_cameras(self, now):
         url = f'{self.settings.frigate_url}/api/config'
         try:
             with urllib.request.urlopen(url, timeout=30) as response:
                 config = json.loads(response.read())
-            cameras = sorted((config.get('cameras') or {}).keys())
-        except (OSError, ValueError, AttributeError) as error:
+            configs = config.get('cameras') or {}
+            cameras = sorted(configs.keys())
+            recording = {c for c in cameras if records_continuously(configs[c])}
+        except (OSError, ValueError, AttributeError, http.client.HTTPException) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
             # Said once, not every cycle, until Frigate answers again.
             if self.frigate_cameras is not None or not hasattr(self, '_frigate_warned'):
                 self.log.warning(
@@ -725,8 +769,26 @@ class Backup:
             if unknown:
                 self.log.warning(f'Frigate has no camera called {", ".join(unknown)}')
         self.frigate_cameras = cameras
+        # Since when each camera has been recording continuously, as far as
+        # this application has seen. Kept in the state, so that a Frigate that
+        # stops answering is still held to the cameras it last reported.
+        since = self.state.setdefault('recording_since', {})
+        for camera in list(since):
+            if camera not in recording:
+                del since[camera]
+        for camera in sorted(recording):
+            since.setdefault(camera, now.isoformat())
 
     def selected(self, camera):
+        if camera == RESERVED_CAMERA:
+            if camera not in self.warned:
+                self.warned.add(camera)
+                self.log.warning(
+                    f'A camera called {camera} is not backed up: {self.settings.remote}/'
+                    f'{camera}/ holds the segments of every camera. Rename it in Frigate '
+                    'to back it up.'
+                )
+            return False
         if self.settings.cameras:
             return camera in self.settings.cameras
         if self.frigate_cameras is not None:
@@ -758,7 +820,9 @@ class Backup:
             return found
         cutoff = (now - MIN_AGE).timestamp()
         for entry in entries:
-            if not entry.is_file() or not entry.name.endswith('.mp4'):
+            # Only what retention would know for a segment, so nothing goes
+            # up that it would never delete.
+            if not entry.is_file() or not SEGMENT_NAME.fullmatch(entry.name):
                 continue
             stat = entry.stat()
             if stat.st_mtime <= cutoff:
@@ -773,6 +837,39 @@ class Backup:
             hour.strftime('%H'),
             camera,
         )
+
+    def watch_recordings(self, now):
+        """Notes each camera's newest finished segment, and which have stopped.
+
+        Returns, for each camera Frigate records continuously that has written
+        nothing for STALE_AFTER, when its footage stopped: its newest segment,
+        or when it was first seen recording if it has written none since. A
+        Frigate that is down writes nothing, so nothing is copied and nothing
+        fails, and this is the only way that shows.
+        """
+        newest = self.state.setdefault('newest_segment', {})
+        current = floor_hour(now)
+        for hour in (current - HOUR, current):
+            for camera in self.local_cameras(hour):
+                if not self.selected(camera):
+                    continue
+                found = self.local_segments(hour, camera, now)
+                if not found:
+                    continue
+                written = dt.datetime.fromtimestamp(max(m for _, m in found.values()), UTC)
+                known = newest.get(camera)
+                if not known or written > dt.datetime.fromisoformat(known):
+                    newest[camera] = written.isoformat()
+        stopped = {}
+        for camera, since in sorted(self.state.get('recording_since', {}).items()):
+            if not self.selected(camera):
+                continue
+            last = dt.datetime.fromisoformat(since)
+            if newest.get(camera):
+                last = max(last, dt.datetime.fromisoformat(newest[camera]))
+            if now - last > STALE_AFTER:
+                stopped[camera] = last
+        return stopped
 
     # -- step 1: segments ------------------------------------------------------
 
@@ -869,14 +966,24 @@ class Backup:
                         sent += len(chunk)
                         chunk = response.read(1 << 20)
                 except Exception as error:  # noqa: BLE001 - IncompleteRead and the like
+                    # rclone gone before its input was all written, as when
+                    # its token was revoked, is rclone's failure rather than
+                    # the stream's, and its own words say why.
+                    exited = process.poll() is not None
                     # Killed first: closing its input would tell rclone the
                     # clip had ended, and it would upload what it had.
                     self._kill(process)
                     self.child = None
                     self._check_stop()
-                    raise BackupError(
-                        f'The clip of {camera} broke off after {sent} bytes: {error!r}'
-                    )
+                    message = f'The clip of {camera} broke off after {sent} bytes: {error!r}'
+                    if exited or isinstance(error, BrokenPipeError):
+                        errors.seek(0)
+                        output = errors.read().decode(errors='replace')
+                        message += (
+                            f'. rclone had exited with code {process.returncode}: '
+                            + self.redact(self._tail(output))
+                        )
+                    raise BackupError(message)
                 except BaseException:
                     self._kill(process)
                     self.child = None
@@ -979,23 +1086,26 @@ class Backup:
                     + '; '.join(problems)
                     + '. Its segments are kept.'
                 )
-            # A file already under the name that this hour did not put there
-            # belongs to another hour, such as one named before Home
-            # Assistant's time zone changed. It is left alone, and this hour
-            # takes a name of its own that carries its UTC hour.
-            if name in listing and entry.get('video') != join(video_folder, name):
-                stem = name[: -len('.mp4')]
-                taken = name
-                name = f'{stem}-{hour_id(hour)}Z.mp4'
-                self.log.warning(
-                    f'{join(video_folder, taken)} belongs to another hour, so this one '
-                    f'is called {name}'
-                )
+            # A file already under the plain name is never this hour's: one
+            # this hour moved there whole was found at the top and taken as
+            # done. So it belongs to another hour, such as one named before
+            # Home Assistant's time zone changed, and is left alone, and this
+            # hour takes the name that carries its UTC hour, which no other
+            # hour can.
+            stamped = f'{name[: -len(".mp4")]}-{hour_id(hour)}Z.mp4'
+            if name in listing or stamped in listing:
+                if name in listing:
+                    self.log.warning(
+                        f'{join(video_folder, name)} belongs to another hour, so this '
+                        f'one is called {stamped}'
+                    )
+                name = stamped
             video = join(video_folder, name)
             entry.update(video=video, size=sent)
             self.save()
             if name in listing:
-                # This hour's own, from a run stopped part way.
+                # Only ever the stamped name, which is this hour's alone: what
+                # a run stopped part way left there.
                 self.rclone('deletefile', video, ok_codes=(0, 3, 4))
             self.rclone('moveto', temporary, video)
             if self.list_remote(video_folder).get(name) != sent:
@@ -1041,13 +1151,21 @@ class Backup:
         counted back from the newest hour the remote holds, or from now if that
         is earlier, so a clock that jumps forward deletes nothing more, and a
         long outage keeps the last footage there is.
+
+        One run deletes at most RETENTION_CAP of hours, the oldest, and leaves
+        the rest to the next day's run. A run that fails is tried again an hour
+        later, rather than listing the whole layout every cycle.
         """
         today = now.astimezone(UTC).strftime('%Y-%m-%d')
         if self.state.get('last_retention') == today:
             return
+        tried = self.state.get('retention_tried_at')
+        if tried and now - dt.datetime.fromisoformat(tried) < RETENTION_RETRY:
+            return
         zone = self.time_zone()
         if zone is None:
             return
+        self.state['retention_tried_at'] = now.isoformat()
         remote = self.settings.remote
         result = self.rclone(
             'lsjson',
@@ -1077,12 +1195,24 @@ class Backup:
                 key for key, e in self.state['hours'].items()
                 if e['status'] in ('pending', 'uploaded')
             }
-            doomed = sorted(
-                path for hour, camera, path in found
+            due = sorted(
+                (hour, path) for hour, camera, path in found
                 if hour + HOUR <= cutoff and f'{camera} {hour_id(hour)}' not in open_hours
             )
         else:
-            cutoff, doomed = None, []
+            cutoff, due = None, []
+        doomed = []
+        if due:
+            limit = due[0][0] + RETENTION_CAP
+            doomed = sorted(path for hour, path in due if hour < limit)
+            left = len(due) - len(doomed)
+            if left:
+                self.log.warning(
+                    f'{len(due)} file(s) are past the retention, more than '
+                    f'{RETENTION_CAP.days} days of hours. Deleting those of hours '
+                    f'before {limit:%Y-%m-%d %H}:00 UTC now, and the other {left} '
+                    'in the next runs, one a day'
+                )
         if doomed:
             self.log.info(
                 f'Deleting {len(doomed)} file(s) of hours that ended before '
@@ -1111,6 +1241,7 @@ class Backup:
             + (f' of hours that ended before {cutoff:%Y-%m-%d %H}:00 UTC' if cutoff else '')
         )
         self.state['last_retention'] = today
+        self.state.pop('retention_tried_at', None)
 
     # -- the cycle -------------------------------------------------------------
 
@@ -1157,15 +1288,23 @@ class Backup:
         """
         errors = []
         footage_errors = []
+        footage_since = []
 
-        def failed(what, error, footage=False):
-            if not isinstance(error, BackupError):
+        def failed(what, error, footage=False, since=None):
+            unexpected = not isinstance(error, BackupError)
+            if unexpected:
                 error = f'{type(error).__name__}: {error}'
             message = self.redact(f'{what}: {error}')
             errors.append(message)
             if footage:
                 footage_errors.append(message)
+                if since:
+                    footage_since.append(since)
             self.log.error(message)
+            if unexpected:
+                # Not a failure this application knows, so a bug or something
+                # upstream changed: where it came from is what fixes it.
+                self.log.error(traceback.format_exc())
 
         try:
             self._cycle(now, clock, failed)
@@ -1173,7 +1312,7 @@ class Backup:
             self.log.info('Stopping part way through the cycle; it picks up from here')
             self.save()
             return errors
-        self.report(now, errors, footage_errors)
+        self.report(now, errors, footage_errors, footage_since)
         self.save()
         return errors
 
@@ -1185,7 +1324,7 @@ class Backup:
             first = current - HOUR
         hours_state = self.state['hours']
 
-        self.load_frigate_cameras()
+        self.load_frigate_cameras(now)
 
         # Step 1: copy what is new, hour by hour from the oldest still open.
         copy_failed = set()
@@ -1193,6 +1332,23 @@ class Backup:
         self.save()
         if not copy_failed:
             self.state['synced_at'] = now.isoformat()
+
+        # Footage that Frigate is not writing is not reaching the remote either,
+        # though nothing above failed.
+        for camera, last in self.watch_recordings(now).items():
+            minutes = round((now - last).total_seconds() / 60)
+            failed(
+                f'Watching the recordings of {camera}',
+                BackupError(
+                    f'Frigate records {camera} continuously, but has written no '
+                    f'segment of it to {self.settings.recordings} for {minutes} '
+                    f'minutes, since {last:%Y-%m-%d %H:%M} UTC. Check that Frigate '
+                    'is running and can reach the camera.'
+                ),
+                footage=True,
+                since=last,
+            )
+        videos = self.state.setdefault('video_trouble', {})
 
         # Step 2: one video for each hour that is over.
         for key in sorted(hours_state, key=lambda k: (k.split(' ')[1], k)):
@@ -1216,6 +1372,8 @@ class Backup:
             except Stopped:
                 raise
             except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
+                if not isinstance(error, BackupError):
+                    videos[key] = f'{type(error).__name__}: {error}'
                 streamed = True
                 attempts = entry.get('attempts', 0) + 1
                 delay = min(RETRY_FIRST * 2 ** (attempts - 1), RETRY_MAX)
@@ -1233,6 +1391,7 @@ class Backup:
                         kept = {}
                     if kept:
                         entry['status'] = 'kept'
+                        videos[key] = 'gave up a day after the hour ended'
                         self.log.warning(
                             f'Gave up on the video of {key}; its segments stay in the '
                             f'remote until the retention deletes them'
@@ -1240,6 +1399,10 @@ class Backup:
             else:
                 entry.pop('attempts', None)
                 entry.pop('next_try', None)
+                if streamed and videos:
+                    # A video made and checked: videos work again.
+                    self.log.info('Hourly videos are being made again')
+                    videos.clear()
             self.save()
             self.beat()
             if streamed:
@@ -1279,58 +1442,67 @@ class Backup:
 
     # -- step 4: status ----------------------------------------------------------
 
-    def report(self, now, errors, footage_errors=()):
-        """Updates the sensor, and the notification.
+    def report(self, now, errors, footage_errors=(), footage_since=()):
+        """Updates the sensor, and the two notifications.
 
-        Every error shows in the sensor's last_error, but only footage not
-        reaching the remote, a copy of segments that failed, counts as
-        failing: an hourly video that keeps failing while its segments are
-        safe in the remote is not worth a notification.
+        Every error shows in the sensor's last_error. Footage not reaching the
+        remote, because copies of segments fail or because Frigate has stopped
+        writing them, raises one notification. Hourly videos that have stopped
+        being made, while their segments are safe in the remote, raise
+        another, of their own: an hour given up on, or a failure this
+        application does not know, which waiting will not fix.
         """
         state = self.state
         if errors:
             state['last_error'] = errors[-1]
             state['last_error_at'] = now.isoformat()
         if footage_errors:
-            state['failing_since'] = state.get('failing_since') or now.isoformat()
+            since = [dt.datetime.fromisoformat(state.get('failing_since') or now.isoformat())]
+            since.extend(footage_since)
+            state['failing_since'] = min(since).isoformat()
         else:
             state['failing_since'] = None
 
         failing_since = state.get('failing_since')
-        if failing_since:
-            # Raised again every cycle while it lasts, under the same id, so
-            # it comes back after Home Assistant restarts.
-            if now - dt.datetime.fromisoformat(failing_since) > NOTIFY_AFTER:
-                try:
-                    self.home_assistant(
-                        'POST',
-                        'services/persistent_notification/create',
-                        {
-                            'notification_id': NOTIFICATION_ID,
-                            'title': 'Frigate Backup is failing',
-                            'message': self.redact(
-                                f'Recordings have not reached {self.settings.remote} '
-                                f'since {failing_since}. The last error was: '
-                                f'{state.get("last_error")}'
-                            ),
-                        },
-                    )
-                    if not state.get('notified'):
-                        self.log.warning('Told Home Assistant the backup is failing')
-                    state['notified'] = True
-                except (OSError, ValueError, http.client.HTTPException) as error:
-                    self.log.warning(f'Could not raise the notification: {error}')
-        elif state.get('notified'):
-            try:
-                self.home_assistant(
-                    'POST',
-                    'services/persistent_notification/dismiss',
-                    {'notification_id': NOTIFICATION_ID},
-                )
-                state['notified'] = False
-                self.log.info('The backup has recovered; dismissed the notification')
-            except (OSError, ValueError) as error:
-                self.log.warning(f'Could not dismiss the notification: {error}')
+        if failing_since and now - dt.datetime.fromisoformat(failing_since) > NOTIFY_AFTER:
+            self._notify(
+                NOTIFICATION_ID,
+                'notified',
+                'Frigate Backup is failing',
+                f'Recordings have not reached {self.settings.remote} since '
+                f'{failing_since}. The last error was: {state.get("last_error")}',
+                'Told Home Assistant the backup is failing',
+            )
+        elif not failing_since:
+            self._dismiss(
+                NOTIFICATION_ID,
+                'notified',
+                'The backup has recovered; dismissed the notification',
+            )
+
+        videos = state.get('video_trouble') or {}
+        if videos:
+            hours = '; '.join(
+                f'{k.rsplit(" ", 1)[0]} at {parse_hour(k.rsplit(" ", 1)[1]):%Y-%m-%d %H}:00 '
+                f'UTC ({why})'
+                for k, why in sorted(videos.items(), key=lambda i: (i[0].rsplit(' ', 1)[1], i[0]))
+            )
+            self._notify(
+                VIDEO_NOTIFICATION_ID,
+                'videos_notified',
+                'Frigate Backup is not making hourly videos',
+                f'No hourly video could be made for {hours}. Their 10-second '
+                f'segments are safe in {self.settings.remote}/segments, and stay '
+                'there until the retention deletes them. The application log says '
+                'why.',
+                'Told Home Assistant the hourly videos are failing',
+            )
+        else:
+            self._dismiss(
+                VIDEO_NOTIFICATION_ID,
+                'videos_notified',
+                'Hourly videos work again; dismissed their notification',
+            )
 
         synced_at = state.get('synced_at')
         lag = None
@@ -1348,6 +1520,7 @@ class Backup:
             'last_error': state.get('last_error'),
             'last_error_at': state.get('last_error_at'),
             'last_upload_file': state.get('last_upload_file'),
+            'newest_segment': dict(sorted((state.get('newest_segment') or {}).items())),
             'open_hours': pending,
             'remote': self.settings.remote,
         }
@@ -1357,8 +1530,43 @@ class Backup:
         }
         try:
             self.home_assistant('POST', f'states/{ENTITY_ID}', body)
-        except (OSError, ValueError) as error:
+        except HA_ERRORS as error:
             self.log.warning(f'Could not update {ENTITY_ID}: {error}')
+
+    def _notify(self, notification_id, flag, title, message, first):
+        """Raises a notification, again every cycle while it applies, under
+        the same id, so it comes back after Home Assistant restarts."""
+        try:
+            self.home_assistant(
+                'POST',
+                'services/persistent_notification/create',
+                {
+                    'message': self.redact(message),
+                    'notification_id': notification_id,
+                    'title': title,
+                },
+            )
+        except HA_ERRORS as error:
+            self.log.warning(f'Could not raise the notification {notification_id}: {error}')
+            return
+        if not self.state.get(flag):
+            self.log.warning(first)
+        self.state[flag] = True
+
+    def _dismiss(self, notification_id, flag, done):
+        if not self.state.get(flag):
+            return
+        try:
+            self.home_assistant(
+                'POST',
+                'services/persistent_notification/dismiss',
+                {'notification_id': notification_id},
+            )
+        except HA_ERRORS as error:
+            self.log.warning(f'Could not dismiss the notification {notification_id}: {error}')
+            return
+        self.state[flag] = False
+        self.log.info(done)
 
 
 # --------------------------------------------------------------------------

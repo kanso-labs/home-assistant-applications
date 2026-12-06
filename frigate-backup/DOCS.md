@@ -13,7 +13,7 @@ days you keep, and nothing else in the remote.
 
 It has no web interface. It reports to Home Assistant through a sensor, and
 raises a notification when recordings have not reached the remote for half an
-hour.
+hour, and another when the hourly videos stop being made.
 
 **This application is new and has not yet run on a real Home Assistant.** What
 it still has to show there is that it reaches Frigate's API at
@@ -38,12 +38,13 @@ notification appear in Home Assistant.
 
 ### Making `rclone.conf` for Google Drive
 
-rclone reaches Google Drive through an OAuth client, and the client should be
+rclone reaches Google Drive through an OAuth client, and the client has to be
 your own. rclone's own page,
 [Making your own client_id](https://rclone.org/drive/#making-your-own-client-id),
-says its shared client "is being retired and will stop working during 2026", and
-that a client of your own also escapes the rate limit every user of the shared
-one shares. Making one takes a few minutes in the Google Cloud console, and that
+says its shared client "is being retired and will stop working during 2026", so
+that making your own is now required rather than merely recommended, and that a
+client of your own also escapes the rate limit every user of the shared one
+shares. Making one takes a few minutes in the Google Cloud console, and that
 page walks through it. In short:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a
@@ -133,6 +134,10 @@ use that with `:5000`.
 The cameras to back up, by the names Frigate gives them, such as `front_door`.
 Empty, the default, backs up every camera Frigate has, including ones added
 later.
+
+A camera called `segments` is never backed up, and the log says so once at each
+start: the remote's `segments` folder holds every camera's segments, and that
+camera's videos would land in it. Rename the camera in Frigate to back it up.
 
 ### Option: `interval_minutes`
 
@@ -232,6 +237,8 @@ that are older than `retention_days`, and nothing else:
 
 A file of any other name, or in any other folder, is left alone, and so is every
 folder outside those date folders. Inside them, folders left empty are removed.
+Only segments named the way Frigate names them, `<MM.SS>.mp4`, are copied in the
+first place, so nothing goes up that the retention would never delete.
 
 A file's age is the hour its folder and name give, not when it was uploaded, and
 the days are counted back from the newest hour in the remote, or from now if
@@ -239,6 +246,13 @@ that is earlier. So a clock that jumps forward deletes nothing more, and after a
 long outage the remote still holds the last `retention_days` of footage there
 is. The segments of an hour that never got its video are deleted with the rest
 of their day.
+
+One run deletes at most the oldest 7 days of hours that are due, and the log
+says how many files it left for the next runs. A run in step with the clock
+deletes one day, so the limit only matters after an outage, after lowering
+`retention_days`, or after a clock that jumped forward, and then the backlog
+clears at 7 days a day, while a mistake costs at most a week a day. A run that
+fails is tried again an hour later, not every cycle.
 
 That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
@@ -278,6 +292,7 @@ The application keeps a sensor up to date after every cycle:
 | `last_error`, `last_error_at` | The last thing that failed, and when; kept after recovery        |
 | `failing_since`               | When copies to the remote began failing, or empty when they work |
 | `last_upload_file`            | The last file uploaded                                           |
+| `newest_segment`              | Each camera's newest finished segment in Frigate's recordings    |
 | `open_hours`                  | Hours copied but not yet turned into a video                     |
 
 `lag_minutes` stays at 0 while every cycle copies what it finds, and grows by
@@ -286,13 +301,32 @@ is written through Home Assistant's API rather than defined by an integration,
 so it has no unique ID and cannot be edited in the UI, and it is gone after Home
 Assistant restarts until the next cycle writes it again, a few minutes later.
 
-When recordings have not reached the remote for more than 30 minutes, because
-every copy of segments has failed, the application raises a persistent
-notification, **Frigate Backup is failing**, with the last error. It raises it
-again every cycle while that lasts, so it comes back after Home Assistant
-restarts, and dismisses it once a copy succeeds again. An hourly video that
-keeps failing while its segments are safe in the remote shows in `last_error`,
-but raises no notification.
+When recordings have not reached the remote for more than 30 minutes, the
+application raises a persistent notification, **Frigate Backup is failing**,
+with the last error. That is when every copy of segments has failed, or when
+Frigate has stopped writing them: a camera that Frigate records continuously
+that has written no segment for 30 minutes, as when Frigate has stopped or lost
+the camera. The application raises it again every cycle while that lasts, so it
+comes back after Home Assistant restarts, and dismisses it once copies succeed
+and every such camera is writing again.
+
+Which cameras record continuously is read from Frigate's `/api/config`, which
+reflects the switches Frigate offers at runtime, from Home Assistant or MQTT, as
+well as its configuration. A camera counts when it is on, its recording is on,
+and `record.continuous.days` is above 0. A camera whose recording is off, or
+that keeps only what has motion, alerts or detections in it, can rightly write
+nothing for hours, so it raises nothing. When Frigate stops answering, the
+cameras it last reported are still watched. `newest_segment` shows, for every
+camera, when it last wrote a segment, for an automation of your own on the
+others.
+
+An hourly video that fails, and is retried, shows in `last_error` alone, since
+its segments are safe in the remote. When an hour is given up on a day after it
+ended, or a video fails in a way the application does not recognize, which the
+log then shows with a traceback, it raises a second notification, **Frigate
+Backup is not making hourly videos**. It names the hours, says their 10-second
+segments are safe in the remote, comes back every cycle like the first, and is
+dismissed once a video is made again.
 
 ## Storage
 

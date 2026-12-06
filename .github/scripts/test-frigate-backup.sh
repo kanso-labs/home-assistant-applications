@@ -303,8 +303,8 @@ fi
 echo 'Checking what Home Assistant was told'
 
 sensor="$(grep '"/core/api/states/sensor.frigate_backup"' "${work}/supervisor.jsonl" | tail -n 1)"
-if [[ -n "${sensor}" ]] && jq -e '.body.state != "unknown" and .body.attributes.lag_minutes == 0 and .body.attributes.failing_since == null and .auth == "Bearer test"' <<< "${sensor}" > /dev/null; then
-  pass "sensor.frigate_backup is set: $(jq -c '{state: .body.state, lag_minutes: .body.attributes.lag_minutes, open_hours: .body.attributes.open_hours}' <<< "${sensor}")"
+if [[ -n "${sensor}" ]] && jq -e '.body.state != "unknown" and .body.attributes.lag_minutes == 0 and .body.attributes.failing_since == null and .body.attributes.newest_segment.front_door != null and .auth == "Bearer test"' <<< "${sensor}" > /dev/null; then
+  pass "sensor.frigate_backup is set: $(jq -c '{state: .body.state, lag_minutes: .body.attributes.lag_minutes, newest_segment: .body.attributes.newest_segment, open_hours: .body.attributes.open_hours}' <<< "${sensor}")"
 else
   fail "sensor.frigate_backup was not set as expected: ${sensor:-nothing posted}"
 fi
