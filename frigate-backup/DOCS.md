@@ -252,7 +252,15 @@ says how many files it left for the next runs. A run in step with the clock
 deletes one day, so the limit only matters after an outage, after lowering
 `retention_days`, or after a clock that jumped forward, and then the backlog
 clears at 7 days a day, while a mistake costs at most a week a day. A run that
-fails is tried again an hour later, not every cycle.
+fails is tried again an hour later, not every cycle, and never reaches past the
+days its first attempt that day chose.
+
+A file the remote will not delete, such as one in a shared folder that belongs
+to someone else, never holds the rest back. It is taken as one when a run
+deletes other files beside it, or after three runs in a row that deleted
+nothing. It is then left out of the runs after it, which go on to the next days,
+and tried again a week later. Each time it fails the sensor's `last_error` names
+it, and the log says how many such files each run leaves out.
 
 That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
@@ -316,9 +324,10 @@ well as its configuration. A camera counts when it is on, its recording is on,
 and `record.continuous.days` is above 0. A camera whose recording is off, or
 that keeps only what has motion, alerts or detections in it, can rightly write
 nothing for hours, so it raises nothing. When Frigate stops answering, the
-cameras it last reported are still watched. `newest_segment` shows, for every
-camera, when it last wrote a segment, for an automation of your own on the
-others.
+cameras it last reported are still watched. Only time the application was
+running to watch counts, so after the host was off for a while, the time it was
+off raises nothing. `newest_segment` shows, for every camera Frigate has, when
+it last wrote a segment, for an automation of your own on the others.
 
 An hourly video that fails, and is retried, shows in `last_error` alone, since
 its segments are safe in the remote. When an hour is given up on a day after it
@@ -326,7 +335,10 @@ ended, or a video fails in a way the application does not recognize, which the
 log then shows with a traceback, it raises a second notification, **Frigate
 Backup is not making hourly videos**. It names the hours, says their 10-second
 segments are safe in the remote, comes back every cycle like the first, and is
-dismissed once a video is made again.
+dismissed once a video is made again, or once `consolidate_hourly` is turned
+off. An hour stops being named when it is no longer being tried, or, if it was
+given up on, once its segments are past the retention, and a camera when it is
+no longer backed up.
 
 ## Storage
 
