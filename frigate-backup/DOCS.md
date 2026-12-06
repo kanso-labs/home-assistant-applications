@@ -26,11 +26,20 @@ notification appear in Home Assistant.
 1. Make an `rclone.conf`, as described below, on a computer with a web browser.
 2. Add this repository to your Home Assistant instance.
 3. Install the "Frigate Backup" application.
-4. Copy `rclone.conf` into this application's configuration folder. That is
-   `addon_configs/2dd33fbd_frigate-backup` on Home Assistant's file shares, with
-   the Samba or the Studio Code Server application, or
-   `/addon_configs/2dd33fbd_frigate-backup` from the SSH application. Its name
-   there carries the same prefix as its **Hostname** on the **Info** tab.
+4. Copy `rclone.conf` into this application's configuration folder,
+   `addon_configs/2dd33fbd_frigate-backup`. Its name carries the same prefix as
+   the application's **Hostname** on the **Info** tab. Any of these reaches it:
+   - **Studio Code Server**: drag `rclone.conf` onto
+     `addon_configs/2dd33fbd_frigate-backup` in its Explorer, or select
+     **Upload...** from that folder's menu. Do not open the file there, since
+     the editor shows the token. Copy and Paste in the Explorer fail when Home
+     Assistant is reached over plain `http`.
+   - **Samba share**: the `addon_configs` share, once it is turned on in the
+     Samba application's configuration.
+   - **Advanced SSH & Web Terminal**, the community application:
+     `/addon_configs/2dd33fbd_frigate-backup`. The official **Terminal & SSH**
+     application cannot reach this folder: it has no `/addon_configs`, and a
+     folder made there with `mkdir` is only inside its own container.
 5. If the remote in `rclone.conf` is not called `gdrive`, set **Remote** on the
    **Configuration** tab to its name.
 6. Start it, and check the log. Within a few minutes it says it copied the first
