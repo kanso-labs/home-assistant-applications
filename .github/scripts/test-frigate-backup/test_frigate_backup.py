@@ -1996,32 +1996,205 @@ class Backfill(BackupTest):
         ]
         self.assertIn('front_door at 2026-12-06 09:00 UTC', videos[-1]['message'])
 
-    def test_frigate_deleting_an_hour_skips_it(self):
-        self.backup().run_cycle(self.START)
-        # Before its turn.
-        shutil.rmtree(os.path.join(self.recordings, '2026-12-06', '10'))
-        # And part way through making the video of the next.
-        backup = self.backup()
+    def thinning(self, backup, hours, keep):
+        """Has Frigate delete segments of each of `hours` as its video
+        streams, leaving the newest `keep` of them."""
         stream = backup.stream_clip
 
         def stream_clip(hour, camera, destination, **kwargs):
-            folder = backup.local_dir(hour, camera)
-            for name in sorted(os.listdir(folder))[:2]:
-                os.unlink(os.path.join(folder, name))
+            if f'{hour:%H}' in hours:
+                folder = backup.local_dir(hour, camera)
+                names = sorted(os.listdir(folder))
+                for name in names[: len(names) - keep]:
+                    os.unlink(os.path.join(folder, name))
             return stream(hour, camera, destination, **kwargs)
 
         backup.stream_clip = stream_clip
-        # Neither is an error, and neither holds the rest back.
+        return backup
+
+    def partials(self):
+        folder = self.remote('front_door', '2026-12-06')
+        return [p for p in os.listdir(folder) if 'partial' in p] if os.path.isdir(folder) else []
+
+    def test_frigate_deleting_an_hour_skips_it(self):
+        # Stopped part way through 09:00's video, which leaves its start.
+        stopping = self.backup()
+        stream = stopping.stream_clip
+
+        def stream_clip(*args, **kwargs):
+            stream(*args, **kwargs)
+            raise fb.Stopped()
+
+        stopping.stream_clip = stream_clip
+        stopping.run_cycle(self.START)
+        self.assertEqual(len(self.partials()), 1)
+        # Before its turn, both the hour stopped part way and the next.
+        shutil.rmtree(os.path.join(self.recordings, '2026-12-06', '09'))
+        shutil.rmtree(os.path.join(self.recordings, '2026-12-06', '10'))
+        # And the whole of the one after, while its video is made.
+        backup = self.thinning(self.backup(), ('11',), keep=0)
+        # None is an error, and none holds the rest back.
         self.assertEqual(backup.run_cycle(at('2026-12-06T13:07:00')), [])
         log = self.output.getvalue()
+        self.assertIn('skipped front_door 2026-12-06T09, Frigate deleted it before its turn', log)
         self.assertIn('skipped front_door 2026-12-06T10, Frigate deleted it before its turn', log)
         self.assertIn('skipped front_door 2026-12-06T11, Frigate deleted it while its video was being made', log)
-        self.assertEqual(self.progress()['skipped'], {'deleted': 2})
+        self.assertEqual(self.progress()['skipped'], {'deleted': 3})
         self.assertEqual(self.progress()['status'], 'finished')
         self.assertFalse(os.path.exists(self.video(at('2026-12-06T11:00:00'))))
         self.assertEqual(self.remote_segments(at('2026-12-06T11:00:00')), [])
-        self.assertEqual([p for p in os.listdir(self.remote('front_door', '2026-12-06')) if 'partial' in p], [])
-        self.assertIn('2 deleted by Frigate before they could be uploaded', self.finished()[0]['message'])
+        # What the stop left of 09:00 went with it.
+        self.assertEqual(self.partials(), [])
+        self.assertIn('3 deleted by Frigate before they could be uploaded', self.finished()[0]['message'])
+
+    def test_frigate_deleting_part_of_an_hour_sends_it_to_the_end(self):
+        # Frigate's retention deletes segment by segment: past its continuous
+        # days, those without motion go, and those with motion stay.
+        self.thinning(self.backup(), ('09',), keep=2).run_cycle(self.START)
+        self.assertEqual(self.progress()['skipped'], {})
+        self.assertEqual(
+            self.progress()['queue'],
+            ['front_door 2026-12-06T10', 'front_door 2026-12-06T11', 'front_door 2026-12-06T09'],
+        )
+        self.assertIn(
+            'Backfill: Frigate deleted part of front_door 2026-12-06T09 while its video was '
+            'being made, so it goes again after the other 2 hour(s)',
+            self.output.getvalue(),
+        )
+        self.assertEqual(self.partials(), [])
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_left'], 3)
+        for minute in ('07', '09', '11'):
+            self.assertEqual(self.backup().run_cycle(at(f'2026-12-06T13:{minute}:00')), [])
+        # 12:00, the live backup's, came due at 13:10.
+        self.assertEqual(self.requested(), ['09', '10', '11', '12', '09'])
+        # What Frigate kept of 09:00 is its video.
+        video = self.video(at('2026-12-06T09:00:00'))
+        self.assertGreater(os.path.getsize(video), 0.9 * 2 * SEGMENT_SIZE)
+        self.assertEqual(self.remote_segments(at('2026-12-06T09:00:00')), [])
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertEqual(self.progress()['done'], 3)
+        self.assertNotIn('requeued', {k for k, v in self.progress().items() if v})
+        message = self.finished()[0]['message']
+        self.assertIn('3 hour(s) went up', message)
+        self.assertIn('0 were skipped', message)
+        self.assertIn('None failed', message)
+
+    def test_frigate_deleting_part_of_an_hour_twice_sends_what_is_left_as_segments(self):
+        self.thinning(self.backup(), ('09',), keep=2).run_cycle(self.START)
+        for minute in ('07', '09'):
+            self.backup().run_cycle(at(f'2026-12-06T13:{minute}:00'))
+        # Its turn again, and Frigate deletes more of it.
+        errors = self.thinning(self.backup(), ('09',), keep=1).run_cycle(at('2026-12-06T13:11:00'))
+        self.assertEqual(errors, [])
+        self.assertIn(
+            'Frigate deleted part of front_door 2026-12-06T09 again while its video was being '
+            'made, so what it still holds goes up as segments',
+            self.output.getvalue(),
+        )
+        self.assertFalse(os.path.exists(self.video(at('2026-12-06T09:00:00'))))
+        self.assertEqual(len(self.remote_segments(at('2026-12-06T09:00:00'))), 1)
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertEqual(self.progress()['skipped'], {})
+        self.assertEqual(self.progress()['done'], 2)
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 1)
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_skipped'], 0)
+        message = self.finished()[0]['message']
+        self.assertIn('0 were skipped.', message)
+        self.assertIn('No video could be made of 1 hour(s)', message)
+        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+
+    def test_a_stopped_camera_does_not_hold_the_backfill_back(self):
+        self.frigate.configs['front_door'] = CONTINUOUS
+        backup = self.backup(backfill=False)
+        self.assertEqual(backup.run_cycle(self.START), [])
+        # Off since 13:05, and the backfill turned on 38 minutes later.
+        backup.settings.backfill = True
+        errors = backup.run_cycle(at('2026-12-06T13:43:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('has written no segment of it', errors[0])
+        self.assertIn('09', self.requested())
+        self.assertTrue(os.path.exists(self.video(at('2026-12-06T09:00:00'))))
+        self.assertNotIn('The backfill waits', self.output.getvalue())
+
+    def failing_segments(self, backup, hour):
+        copy = backup.copy_segments
+
+        def copy_segments(when, camera, now):
+            if f'{when:%H}' == hour:
+                raise fb.BackupError('the remote refused it')
+            return copy(when, camera, now)
+
+        backup.copy_segments = copy_segments
+        return backup
+
+    def test_without_hourly_videos_the_segments_go_up(self):
+        for minute in ('05', '07', '09'):
+            self.assertEqual(self.backup(consolidate_hourly=False).run_cycle(at(f'2026-12-06T13:{minute}:00')), [])
+        self.assertEqual(self.requested(), [])
+        for hour in ('09', '10', '11'):
+            self.assertEqual(len(self.remote_segments(at(f'2026-12-06T{hour}:00:00'))), 3, hour)
+            self.assertFalse(os.path.exists(self.video(at(f'2026-12-06T{hour}:00:00'))), hour)
+        self.assertEqual(self.output.getvalue().count('Backfill: copied the 3 segment(s)'), 3)
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertEqual(self.progress()['done'], 3)
+        self.assertIn('None failed', self.finished()[0]['message'])
+
+    def test_segments_that_will_not_copy_are_given_up_on(self):
+        for attempt, minute in enumerate(('05', '07', '09'), 1):
+            errors = self.failing_segments(self.backup(consolidate_hourly=False), '09').run_cycle(
+                at(f'2026-12-06T13:{minute}:00')
+            )
+            self.assertEqual(len(errors), 1)
+            self.assertIn(f'Backfilling the segments of front_door 2026-12-06T09 (attempt {attempt} of 3', errors[0])
+        self.assertIn('given up on', errors[0])
+        self.assertIn('Backfill: gave up on front_door 2026-12-06T09', self.output.getvalue())
+        self.assertEqual(self.progress()['queue'], ['front_door 2026-12-06T10', 'front_door 2026-12-06T11'])
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 1)
+        # The hours behind it go on.
+        for minute in ('11', '13'):
+            self.assertEqual(self.backup(consolidate_hourly=False).run_cycle(at(f'2026-12-06T13:{minute}:00')), [])
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertEqual(self.progress()['done'], 2)
+        message = self.finished()[0]['message']
+        self.assertIn('1 hour(s) could not be uploaded at all', message)
+        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertNotIn('None failed', message)
+
+    def test_a_long_run_of_hours_already_in_the_remote_keeps_to_the_budget(self):
+        # After a state that could not be read: hours already up, each found
+        # with a listing of the remote, which takes 20 s here.
+        for hour in range(9):
+            when = at(f'2026-12-06T{hour:02d}:00:00')
+            self.minutes(when, 3)
+            self.place(*os.path.relpath(self.video(when), self.remote()).split('/'))
+        ticks = [self.START]
+        backup = self.backup()
+        listing, take = backup.list_remote, backup._backfill_hour
+        skipping = [False]
+
+        def list_remote(*args, **kwargs):
+            if skipping[0]:
+                ticks[0] += dt.timedelta(seconds=20)
+            return listing(*args, **kwargs)
+
+        def backfill_hour(*args, **kwargs):
+            skipping[0] = True
+            return take(*args, **kwargs)
+
+        backup.list_remote, backup._backfill_hour = list_remote, backfill_hour
+        self.assertEqual(backup.run_cycle(self.START, clock=lambda: ticks[0]), [])
+        # Three skips take the minute the interval leaves, and the cycle ends.
+        self.assertEqual(self.progress()['skipped'], {'in_remote': 3})
+        self.assertEqual(len(self.progress()['queue']), 9)
+        self.assertEqual(self.requested(), [])
+        self.assertIn('The backfill stops for this cycle after 60 s; 9 hour(s) left', self.output.getvalue())
+
+        # The next cycle copies the open hour first, and goes on from there.
+        self.minutes(at('2026-12-06T13:10:00'), 3)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:13:00')), [])
+        self.assertEqual(len(self.remote_segments(at('2026-12-06T13:00:00'))), 6)
+        self.assertEqual(self.progress()['skipped'], {'in_remote': 9})
+        self.assertEqual(self.requested(), ['12', '09'])
 
     def test_the_live_backup_comes_first(self):
         backup = self.backup()
@@ -2172,6 +2345,49 @@ class Backfill(BackupTest):
         self.assertEqual(self.state()['first_hour'], '2026-12-06T12')
         self.backup(backfill=False).run_cycle(at('2026-12-06T15:05:00'))
         self.assertEqual(self.state()['first_hour'], '2026-12-06T12')
+
+    def old_state(self):
+        # From a version whose state did not keep the first hour.
+        with open(os.path.join(self.data, 'state.json'), 'w', encoding='utf-8') as file:
+            json.dump({'cursor': '2026-12-06T12', 'hours': {}}, file)
+
+    def test_an_install_from_before_keeps_its_first_hour_across_cycles(self):
+        self.place(*os.path.relpath(self.video(at('2026-12-06T11:00:00')), self.remote()).split('/'))
+        self.old_state()
+        self.backup().run_cycle(self.START)
+        self.assertTrue(os.path.exists(self.video(at('2026-12-06T09:00:00'))))
+        # 09:00's video is now the oldest in the remote, and the progress is
+        # lost: the first hour is still the one taken at the start.
+        state = self.state()
+        del state['backfill']
+        with open(os.path.join(self.data, 'state.json'), 'w', encoding='utf-8') as file:
+            json.dump(state, file)
+        self.backup().run_cycle(at('2026-12-06T13:07:00'))
+        self.assertEqual(self.state()['first_hour'], '2026-12-06T11')
+        self.assertEqual(self.progress()['before'], '2026-12-06T11')
+        self.assertEqual(self.progress()['skipped'], {'in_remote': 1})
+        self.assertEqual(self.requested(), ['09', '10'])
+        self.assertEqual(self.progress()['status'], 'finished')
+
+    def test_an_install_from_before_with_nothing_in_the_remote_starts_at_its_cursor(self):
+        self.place('notes.txt')  # not of the application's layout
+        self.old_state()
+        self.backup().run_cycle(self.START)
+        self.assertEqual(self.state()['first_hour'], '2026-12-06T12')
+        self.assertEqual(self.progress()['before'], '2026-12-06T12')
+        self.assertEqual(self.progress()['queue'], ['front_door 2026-12-06T10', 'front_door 2026-12-06T11'])
+        self.assertEqual(self.requested(), ['09'])
+
+    def test_hours_across_local_midnight_take_their_local_date(self):
+        # 01:00, 02:00 and 03:00 UTC are 22h and 23h of the day before in
+        # São Paulo, and 00h of the day itself.
+        for hour in ('01', '02', '03'):
+            self.minutes(at(f'2026-12-06T{hour}:00:00'), 3)
+        for minute in range(5, 17, 2):
+            self.assertEqual(self.backup().run_cycle(at(f'2026-12-06T13:{minute:02d}:00')), [])
+        self.assertEqual(self.progress()['status'], 'finished')
+        for parts in (('2026-12-05', '22h.mp4'), ('2026-12-05', '23h.mp4'), ('2026-12-06', '00h.mp4')):
+            self.assertTrue(os.path.exists(self.remote('front_door', *parts)), parts)
 
 
 class Pieces(unittest.TestCase):
