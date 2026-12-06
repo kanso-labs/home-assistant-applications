@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.1.0...muxarr-v1.1.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* update ghcr.io/kirovair/muxarr docker tag to v0.9.23 ([#1270](https://github.com/kanso-labs/home-assistant-applications/issues/1270)) ([302231f](https://github.com/kanso-labs/home-assistant-applications/commit/302231f0c8fdbad8f623657aa2edc016f64e879c))
+
+
+### Upstream changes
+
+* **v0.9.23:** [Muxarr is in the TrueNAS app catalog, under Apps, Discover Apps](https://github.com/KirovAir/muxarr/issues/110) ([302231f](https://github.com/kanso-labs/home-assistant-applications/commit/302231f0c8fdbad8f623657aa2edc016f64e879c))
+* **v0.9.23:** [With "Keep the region in file names" on, subtitle files like `Movie.pt-BR.srt` keep their region when Sonarr or Radarr renames the video after a conversion](https://github.com/KirovAir/muxarr/issues/114) ([302231f](https://github.com/kanso-labs/home-assistant-applications/commit/302231f0c8fdbad8f623657aa2edc016f64e879c))
+
 ## [1.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.0.11...muxarr-v1.1.0) (2026-12-04)
 
 
