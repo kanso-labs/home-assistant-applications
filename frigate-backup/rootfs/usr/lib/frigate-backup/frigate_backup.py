@@ -12,7 +12,11 @@ Every cycle, a few minutes apart, this:
 3. once a day, deletes through the remote's trash the videos and segments of
    its own layout that are past the retention, judged by the dates in their
    names and counted back from the newest hour the remote holds;
-4. reports what it did to Home Assistant, as a sensor, and raises a persistent
+4. when the backfill option is on, once and in the time the live backup leaves
+   over, turns the hours Frigate already held before the application's first
+   watched hour into videos in the same layout, the oldest first and at most
+   one a cycle;
+5. reports what it did to Home Assistant, as a sensor, and raises a persistent
    notification when footage has not reached the remote for half an hour,
    whether copies fail or Frigate has stopped writing it, and another when
    hourly videos have stopped being made.
@@ -97,8 +101,25 @@ DURATION_RATIO = 0.8
 ENTITY_ID = 'sensor.frigate_backup'
 NOTIFICATION_ID = 'frigate_backup_failing'
 VIDEO_NOTIFICATION_ID = 'frigate_backup_videos'
+BACKFILL_NOTIFICATION_ID = 'frigate_backup_backfill'
 # Why the video notification names an hour that was given up on.
 GAVE_UP = 'gave up a day after the hour ended'
+# Why it names an hour of the backfill whose video could not be made.
+BACKFILL_FAILED = 'the backfill could not make its video'
+# Hours whose segments are all there is of them in the remote: the video
+# notification names them until the retention deletes those segments.
+KEPT = (GAVE_UP, BACKFILL_FAILED)
+# How many cycles try a backfilled hour's video before its segments go up
+# instead. One failure may be Frigate or the remote passing through a bad
+# moment, and the hour waits for the next cycle; three are not.
+BACKFILL_ATTEMPTS = 3
+# Why a backfilled hour was skipped, in the order the notification names them.
+BACKFILL_SKIPS = {
+    'in_remote': 'already in the remote',
+    'deleted': 'deleted by Frigate before they could be uploaded',
+    'expired': 'past the retention',
+    'unselected': 'of cameras no longer backed up',
+}
 # What a call to Home Assistant can raise: no answer, an answer that is not
 # JSON, or one that breaks off part way.
 HA_ERRORS = (OSError, ValueError, http.client.HTTPException)
@@ -592,6 +613,7 @@ class Settings:
         ).rstrip('/')
         self.cameras = [str(c) for c in options.get('cameras') or []]
         self.consolidate = bool(options.get('consolidate_hourly', True))
+        self.backfill = bool(options.get('backfill', False))
         self.log_level = str(options.get('log_level') or 'info')
         self.recordings = environ.get(
             'FRIGATE_BACKUP_RECORDINGS', '/media/frigate/recordings'
@@ -963,7 +985,7 @@ class Backup:
 
     # -- step 2: hourly videos -------------------------------------------------
 
-    def stream_clip(self, hour, camera, destination):
+    def stream_clip(self, hour, camera, destination, between=None):
         """Streams Frigate's clip of one hour to the remote.
 
         Returns the bytes sent and the duration read from them. Nothing touches
@@ -971,6 +993,10 @@ class Backup:
         When the stream breaks off, rclone is killed before its input is
         closed, so it never takes the end of what it has for the end of the
         clip.
+
+        `between`, when given, is called after each chunk, while rclone waits
+        for the next one, and raises nothing but Stopped. The backfill copies
+        the open hours' new segments through it.
         """
         start = int(hour.timestamp())
         end = int((hour + HOUR).timestamp())
@@ -1017,6 +1043,11 @@ class Backup:
                         parser.feed(chunk)
                         process.stdin.write(chunk)
                         sent += len(chunk)
+                        if between:
+                            between()
+                            # Whatever between ran took its place; a stop
+                            # has to reach this rclone again.
+                            self.child = process
                         chunk = response.read(1 << 20)
                 except Exception as error:  # noqa: BLE001 - IncompleteRead and the like
                     # rclone gone before its input was all written, as when
@@ -1067,6 +1098,81 @@ class Backup:
         except BackupError as error:
             self.log.warning(f'Could not delete {path}: {error}')
 
+    def upload_video(self, hour, camera, reference, zone, before_move=None, between=None):
+        """Makes one hour's video, the same way for the live backup and the
+        backfill, and returns its path, its size and its duration.
+
+        `reference` is the segments, by name and size, that the video has to
+        account for. `before_move(video, size)` is called once the video is
+        checked, before it is moved to its own name, so that a restart can
+        tell it is there. `between` is passed on to stream_clip.
+        """
+        folder, name = video_name(hour, zone)
+        video_folder = join(self.settings.remote, camera, folder)
+        # Uploaded under a temporary name and moved into place only once
+        # checked, so a name in the remote is always a whole video.
+        temporary = join(video_folder, name + PARTIAL)
+        try:
+            # Passed only when there is one, as tests stand in for stream_clip
+            # with the three arguments the live path gives it.
+            extra = {'between': between} if between else {}
+            sent, seconds = self.stream_clip(hour, camera, temporary, **extra)
+        except Stopped:
+            raise
+        except Exception:
+            self.discard(temporary)
+            raise
+        listing = self.list_remote(video_folder)
+        uploaded = listing.get(name + PARTIAL)
+        expected_size = sum(reference.values())
+        expected_seconds = segment_seconds(reference)
+        problems = []
+        if uploaded != sent:
+            problems.append(f'the remote holds {uploaded} bytes of the {sent} sent')
+        if sent < SIZE_RATIO * expected_size:
+            problems.append(
+                f'it is {sent} bytes, against {expected_size} in its segments'
+            )
+        if seconds is None:
+            problems.append('its duration could not be read')
+        elif seconds < DURATION_RATIO * expected_seconds:
+            problems.append(
+                f'it lasts {seconds:.0f} s, against about {expected_seconds} s '
+                'in its segments'
+            )
+        if problems:
+            self.discard(temporary)
+            raise BackupError(
+                f'The video {join(video_folder, name)} was not accepted: '
+                + '; '.join(problems)
+                + '. Its segments are kept.'
+            )
+        # A file already under the plain name is never this hour's: one
+        # this hour moved there whole was found at the top and taken as
+        # done. So it belongs to another hour, such as one named before
+        # Home Assistant's time zone changed, and is left alone, and this
+        # hour takes the name that carries its UTC hour, which no other
+        # hour can.
+        stamped = f'{name[: -len(".mp4")]}-{hour_id(hour)}Z.mp4'
+        if name in listing or stamped in listing:
+            if name in listing:
+                self.log.warning(
+                    f'{join(video_folder, name)} belongs to another hour, so this '
+                    f'one is called {stamped}'
+                )
+            name = stamped
+        video = join(video_folder, name)
+        if before_move:
+            before_move(video, sent)
+        if name in listing:
+            # Only ever the stamped name, which is this hour's alone: what
+            # a run stopped part way left there.
+            self.rclone('deletefile', video, ok_codes=(0, 3, 4))
+        self.rclone('moveto', temporary, video)
+        if self.list_remote(video_folder).get(name) != sent:
+            raise BackupError(f'{video} is not in the remote after the move')
+        return video, sent, seconds
+
     def consolidate(self, hour, camera, entry, now):
         """Takes one hour as far towards done as it goes.
 
@@ -1102,69 +1208,14 @@ class Backup:
                 self.log.info(f'No recordings of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
                 entry['status'] = 'done'
                 return streamed
-            folder, name = video_name(hour, zone)
-            video_folder = join(self.settings.remote, camera, folder)
-            # Uploaded under a temporary name and moved into place only once
-            # checked, so a name in the remote is always a whole video.
-            temporary = join(video_folder, name + PARTIAL)
             self.log.info(f'Making the video of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
             streamed = True
-            try:
-                sent, seconds = self.stream_clip(hour, camera, temporary)
-            except Stopped:
-                raise
-            except Exception:
-                self.discard(temporary)
-                raise
-            listing = self.list_remote(video_folder)
-            uploaded = listing.get(name + PARTIAL)
-            expected_size = sum(reference.values())
-            expected_seconds = segment_seconds(reference)
-            problems = []
-            if uploaded != sent:
-                problems.append(f'the remote holds {uploaded} bytes of the {sent} sent')
-            if sent < SIZE_RATIO * expected_size:
-                problems.append(
-                    f'it is {sent} bytes, against {expected_size} in its segments'
-                )
-            if seconds is None:
-                problems.append('its duration could not be read')
-            elif seconds < DURATION_RATIO * expected_seconds:
-                problems.append(
-                    f'it lasts {seconds:.0f} s, against about {expected_seconds} s '
-                    'in its segments'
-                )
-            if problems:
-                self.discard(temporary)
-                raise BackupError(
-                    f'The video {join(video_folder, name)} was not accepted: '
-                    + '; '.join(problems)
-                    + '. Its segments are kept.'
-                )
-            # A file already under the plain name is never this hour's: one
-            # this hour moved there whole was found at the top and taken as
-            # done. So it belongs to another hour, such as one named before
-            # Home Assistant's time zone changed, and is left alone, and this
-            # hour takes the name that carries its UTC hour, which no other
-            # hour can.
-            stamped = f'{name[: -len(".mp4")]}-{hour_id(hour)}Z.mp4'
-            if name in listing or stamped in listing:
-                if name in listing:
-                    self.log.warning(
-                        f'{join(video_folder, name)} belongs to another hour, so this '
-                        f'one is called {stamped}'
-                    )
-                name = stamped
-            video = join(video_folder, name)
-            entry.update(video=video, size=sent)
-            self.save()
-            if name in listing:
-                # Only ever the stamped name, which is this hour's alone: what
-                # a run stopped part way left there.
-                self.rclone('deletefile', video, ok_codes=(0, 3, 4))
-            self.rclone('moveto', temporary, video)
-            if self.list_remote(video_folder).get(name) != sent:
-                raise BackupError(f'{video} is not in the remote after the move')
+
+            def before_move(video, sent):
+                entry.update(video=video, size=sent)
+                self.save()
+
+            video, sent, seconds = self.upload_video(hour, camera, reference, zone, before_move)
             entry.update(status='uploaded', seconds=round(seconds, 1))
             self.state['last_upload'] = now.isoformat()
             self.state['last_upload_file'] = video
@@ -1227,18 +1278,7 @@ class Backup:
             return
         self.state['retention_tried_at'] = now.isoformat()
         remote = self.settings.remote
-        result = self.rclone(
-            'lsjson',
-            '-R',
-            '--files-only',
-            '--include',
-            '/segments/????-??-??/??/*/*',
-            '--include',
-            '/*/????-??-??/*',
-            remote,
-            ok_codes=(0, 3),
-        )
-        entries = self._entries(result)
+        entries = self.list_layout()
         found = []
         for entry in entries:
             parsed = layout_hour(entry['Path'], zone)
@@ -1396,6 +1436,22 @@ class Backup:
             # and the sensor's last_error says so.
             raise failure
 
+    def list_layout(self):
+        """Every file in the remote whose path could be of the application's
+        own layout, which layout_hour then tells apart from the rest."""
+        result = self.rclone(
+            'lsjson',
+            '-R',
+            '--files-only',
+            '--include',
+            '/segments/????-??-??/??/*/*',
+            '--include',
+            '/*/????-??-??/*',
+            self.settings.remote,
+            ok_codes=(0, 3),
+        )
+        return self._entries(result)
+
     @staticmethod
     def _entries(result):
         if result.returncode != 0:
@@ -1451,6 +1507,16 @@ class Backup:
                 ).isoformat()
             hour += HOUR
 
+    def copy_open_hours(self, now, fresh, first, copy_failed, failed, clock):
+        """Copies the new segments of the hours still being recorded, as they
+        are at `fresh`, between two videos or during a backfilled one."""
+        self.state['watched_until'] = max(now, fresh).isoformat()
+        fresh_hour = floor_hour(fresh)
+        self.copy_hours(
+            max(first, fresh_hour - HOUR), fresh_hour, fresh, copy_failed, failed, clock
+        )
+        self.save()
+
     def run_cycle(self, now, clock=None):
         """Runs one cycle and returns its errors.
 
@@ -1491,7 +1557,7 @@ class Backup:
                 self.log.error(traceback.format_exc())
 
         try:
-            self._cycle(now, clock, failed)
+            self._cycle(now, clock, failed, footage_errors)
         except Stopped:
             self.log.info('Stopping part way through the cycle; it picks up from here')
             self.save()
@@ -1500,12 +1566,17 @@ class Backup:
         self.save()
         return errors
 
-    def _cycle(self, now, clock, failed):
+    def _cycle(self, now, clock, failed, footage_errors=()):
         current = floor_hour(now)
         cursor = self.state.get('cursor')
         first = parse_hour(cursor) if cursor else current - HOUR
         if first > current:
             first = current - HOUR
+        if not cursor and 'first_hour' not in self.state:
+            # The first hour this application ever watched, which is where
+            # the backfill stops. An install from before it was kept has its
+            # own way to find it; see backfill_boundary.
+            self.state['first_hour'] = hour_id(first)
         hours_state = self.state['hours']
 
         self.load_frigate_cameras(now)
@@ -1593,7 +1664,7 @@ class Backup:
                 # prune_video_trouble sees to.
                 mended = [
                     k for k, why in videos.items()
-                    if k.rsplit(' ', 1)[0] == camera and why != GAVE_UP
+                    if k.rsplit(' ', 1)[0] == camera and why not in KEPT
                 ]
                 if streamed and mended:
                     self.log.info(f'Hourly videos of {camera} are being made again')
@@ -1605,14 +1676,7 @@ class Backup:
                 # A video can take minutes. The hours still being recorded
                 # are copied again before the next one, so a catch-up after
                 # downtime does not hold the near-real-time copies back.
-                fresh = clock() if clock else now
-                self.state['watched_until'] = max(now, fresh).isoformat()
-                fresh_hour = floor_hour(fresh)
-                self.copy_hours(
-                    max(first, fresh_hour - HOUR), fresh_hour, fresh, copy_failed, failed,
-                    clock,
-                )
-                self.save()
+                self.copy_open_hours(now, clock() if clock else now, first, copy_failed, failed, clock)
 
         self.prune_video_trouble(now)
 
@@ -1623,6 +1687,14 @@ class Backup:
             raise
         except Exception as error:  # noqa: BLE001
             failed('Applying the retention', error)
+
+        # Step 4: in what time is left, one hour of the backfill.
+        try:
+            self.backfill(now, clock, first, copy_failed, failed, footage_errors)
+        except Stopped:
+            raise
+        except Exception as error:  # noqa: BLE001 - the live backup goes on regardless
+            failed('Backfilling', error)
 
         # The oldest hour anything is still owed for is where the next cycle
         # starts, so a restart picks up exactly there.
@@ -1654,7 +1726,7 @@ class Backup:
             camera, text = key.rsplit(' ', 1)
             if not self.selected(camera):
                 gone = True
-            elif why == GAVE_UP:
+            elif why in KEPT:
                 gone = parse_hour(text) + HOUR <= cutoff
             else:
                 entry = hours_state.get(key)
@@ -1662,7 +1734,399 @@ class Backup:
             if gone:
                 del videos[key]
 
-    # -- step 4: status ----------------------------------------------------------
+    # -- step 4: backfill --------------------------------------------------------
+
+    def backfill_boundary(self, zone, now):
+        """The first hour the application watched: the backfill takes the hours
+        before it, and the live backup has every hour from it on.
+
+        The state keeps it from the first cycle on. An install that began
+        before the state kept it has none, so it is taken once from the remote:
+        the oldest hour of the application's own layout there, which is where
+        the live backup began, or the oldest hour it still owes, when that is
+        older or the remote holds nothing yet.
+        """
+        known = self.state.get('first_hour')
+        if known:
+            return parse_hour(known)
+        cursor = self.state.get('cursor')
+        hours = [parse_hour(cursor) if cursor else floor_hour(now) - HOUR]
+        for entry in self.list_layout():
+            parsed = layout_hour(entry['Path'], zone)
+            if parsed:
+                hours.append(parsed[1])
+        first = min(hours)
+        self.state['first_hour'] = hour_id(first)
+        self.log.info(
+            f'The first hour this application backed up was {first:%Y-%m-%d %H}:00 UTC, '
+            f'judged by the oldest in {self.settings.remote}'
+        )
+        return first
+
+    def local_hours(self):
+        """Every hour Frigate has a folder for, the oldest first."""
+        hours = []
+        try:
+            with os.scandir(self.settings.recordings) as entries:
+                dates = sorted(e.name for e in entries if e.is_dir() and DATE.fullmatch(e.name))
+        except FileNotFoundError:
+            return hours
+        for date in dates:
+            try:
+                with os.scandir(os.path.join(self.settings.recordings, date)) as entries:
+                    names = sorted(
+                        e.name for e in entries if e.is_dir() and re.fullmatch(r'\d{2}', e.name)
+                    )
+            except FileNotFoundError:
+                continue
+            for name in names:
+                try:
+                    hours.append(parse_hour(f'{date}T{name}'))
+                except ValueError:
+                    continue
+        return hours
+
+    def _has_segments(self, hour, camera):
+        try:
+            with os.scandir(self.local_dir(hour, camera)) as entries:
+                return any(e.is_file() and SEGMENT_NAME.fullmatch(e.name) for e in entries)
+        except FileNotFoundError:
+            return False
+
+    def _backfill_waits(self, now, clock, copy_failed, footage_errors):
+        """Why the backfill gives this cycle to the live backup, or None.
+
+        It runs only once the live backup has done everything this cycle owes:
+        every copy made, no footage failing, no hourly video due and not yet
+        made, and the cycle still within half its interval, so that the time
+        it takes is time the live backup would otherwise spend waiting.
+        """
+        if self.frigate_cameras is None:
+            return 'Frigate is not answering'
+        if copy_failed or footage_errors:
+            return 'the live backup is failing'
+        if self.settings.consolidate:
+            for key, entry in self.state['hours'].items():
+                if entry['status'] not in ('pending', 'uploaded'):
+                    continue
+                hour = parse_hour(key.rsplit(' ', 1)[1])
+                next_try = entry.get('next_try')
+                waiting = next_try and now < dt.datetime.fromisoformat(next_try)
+                if hour + HOUR + SETTLE <= now and not waiting:
+                    return f'the live backup still owes the video of {key}'
+        if clock:
+            spent = clock() - now
+            if spent >= dt.timedelta(minutes=self.settings.interval) / 2:
+                return f'this cycle has already taken {spent.total_seconds():.0f} s'
+        return None
+
+    def _start_backfill(self, now, zone):
+        before = self.backfill_boundary(zone, now)
+        queue = []
+        for hour in self.local_hours():
+            if hour >= before:
+                break
+            for camera in self.local_cameras(hour):
+                if self.selected(camera) and self._has_segments(hour, camera):
+                    queue.append(f'{camera} {hour_id(hour)}')
+        progress = {
+            'before': hour_id(before),
+            'done': 0,
+            'failed': [],
+            'queue': queue,
+            'skipped': {},
+            'started_at': now.isoformat(),
+            'status': 'running',
+        }
+        self.state['backfill'] = progress
+        self.save()
+        self.log.info(
+            f'Backfilling {len(queue)} hour(s) of recordings Frigate holds from before '
+            f'{before:%Y-%m-%d %H}:00 UTC, the oldest first, one each cycle the live '
+            'backup leaves time for'
+        )
+        return progress
+
+    def backfill(self, now, clock, first, copy_failed, failed, footage_errors=()):
+        """Uploads, once, the hours Frigate held from before the first hour the
+        application watched, each as the live backup would have made it.
+
+        The oldest go first, because Frigate deletes the oldest first. At most
+        one hour is uploaded a cycle, and only when _backfill_waits finds
+        nothing the live backup still needs; an hour skipped costs no upload,
+        so the next is looked at at once. While an hour's video streams, the
+        open hours' new segments are copied every interval, so the live backup
+        keeps its pace through even a long one. The progress is in the state,
+        so a restart goes on from the hour it stopped at, and once the last
+        hour is done it says so in the state, and nothing is done again.
+        """
+        if not self.settings.backfill:
+            return
+        progress = self.state.get('backfill')
+        if progress and progress['status'] == 'finished':
+            self._announce_backfill(progress)
+            return
+        waits = self._backfill_waits(now, clock, copy_failed, footage_errors)
+        if waits:
+            self.log.debug(f'The backfill waits: {waits}')
+            return
+        zone = self.time_zone()
+        if zone is None:
+            return
+        if not progress:
+            progress = self._start_backfill(now, zone)
+        queue = progress['queue']
+        last = [now]
+
+        def between():
+            # During a backfilled video, the open hours' new segments are
+            # copied every interval, as the loop would have.
+            if not clock:
+                return
+            fresh = clock()
+            if fresh - last[0] < dt.timedelta(minutes=self.settings.interval):
+                return
+            last[0] = fresh
+            self.copy_open_hours(now, fresh, first, copy_failed, failed, clock)
+            self.beat()
+
+        while queue:
+            self._check_stop()
+            if self._backfill_hour(progress, now, zone, between, failed):
+                break
+        if not queue:
+            progress['status'] = 'finished'
+            progress['finished_at'] = now.isoformat()
+            progress.pop('current', None)
+            progress.pop('attempts', None)
+            self.save()
+            self.log.info(
+                f'The backfill is finished: {progress["done"]} hour(s) uploaded, '
+                f'{sum(progress["skipped"].values())} skipped, {len(progress["failed"])} '
+                'failed'
+            )
+            self._announce_backfill(progress)
+
+    def _backfill_next(self, progress):
+        progress['queue'].pop(0)
+        progress.pop('current', None)
+        progress.pop('attempts', None)
+        self.save()
+
+    def _backfill_skip(self, progress, key, reason, why, spent=False):
+        """Skips the oldest hour, and returns `spent`, whether the cycle's
+        upload went on it before it turned out to be skipped."""
+        progress['skipped'][reason] = progress['skipped'].get(reason, 0) + 1
+        self._backfill_next(progress)
+        self.log.info(
+            f'Backfill: skipped {key}, {why}; {len(progress["queue"])} hour(s) left'
+        )
+        return spent
+
+    def _backfill_hour(self, progress, now, zone, between, failed):
+        """Takes the oldest hour of the backfill as far as it goes.
+
+        Returns True when it spent the cycle's upload, whether or not the hour
+        is done, and False when the hour was skipped, so the next can be
+        looked at at once.
+        """
+        key = progress['queue'][0]
+        camera, text = key.rsplit(' ', 1)
+        hour = parse_hour(text)
+        cutoff = floor_hour(now) - dt.timedelta(days=self.settings.retention_days)
+        if hour + HOUR <= cutoff:
+            return self._backfill_skip(
+                progress, key, 'expired',
+                f'past the retention of {self.settings.retention_days} days',
+            )
+        if not self.selected(camera):
+            return self._backfill_skip(progress, key, 'unselected', 'a camera no longer backed up')
+        local = {n: size for n, (size, _) in self.local_segments(hour, camera, now).items()}
+        if not local:
+            return self._backfill_skip(
+                progress, key, 'deleted', 'Frigate deleted it before its turn'
+            )
+
+        def gone():
+            after = self.local_segments(hour, camera, now)
+            return bool(set(local) - set(after))
+
+        attempts = progress.get('attempts', 0)
+        if self.settings.consolidate and attempts < BACKFILL_ATTEMPTS:
+            folder, name = video_name(hour, zone)
+            video_folder = join(self.settings.remote, camera, folder)
+            stamped = f'{name[: -len(".mp4")]}-{hour_id(hour)}Z.mp4'
+            listing = self.list_remote(video_folder)
+            current = progress.get('current') or {}
+            if current.get('key') == key:
+                # Stopped after the move, before the state said so.
+                if listing.get(current['video'].rsplit('/', 1)[1]) == current['size']:
+                    progress['done'] += 1
+                    self._backfill_next(progress)
+                    self.log.info(
+                        f'Backfill: uploaded {current["video"]}; '
+                        f'{len(progress["queue"])} hour(s) left'
+                    )
+                    return True
+            if name in listing or stamped in listing:
+                return self._backfill_skip(
+                    progress, key, 'in_remote', 'its video is already in the remote'
+                )
+            self.log.info(f'Backfill: making the video of {key}')
+
+            def before_move(video, sent):
+                progress['current'] = {'key': key, 'size': sent, 'video': video}
+                self.save()
+
+            try:
+                video, sent, seconds = self.upload_video(
+                    hour, camera, local, zone, before_move, between
+                )
+            except Stopped:
+                raise
+            except Exception as error:  # noqa: BLE001 - one hour must not end the backfill
+                if gone():
+                    return self._backfill_skip(
+                        progress, key, 'deleted',
+                        'Frigate deleted it while its video was being made', spent=True,
+                    )
+                attempts += 1
+                progress['attempts'] = attempts
+                self.save()
+                if attempts < BACKFILL_ATTEMPTS:
+                    failed(
+                        f'Backfilling the video of {key} (attempt {attempts} of '
+                        f'{BACKFILL_ATTEMPTS}, tried again next cycle)',
+                        error,
+                    )
+                    return True
+                failed(
+                    f'Backfilling the video of {key} (attempt {attempts} of '
+                    f'{BACKFILL_ATTEMPTS}; its segments go up instead)',
+                    error,
+                )
+            else:
+                progress['done'] += 1
+                self._backfill_next(progress)
+                self.log.info(
+                    f'Backfill: uploaded {video}: {sent / 1e6:.1f} MB, '
+                    f'{seconds / 60:.1f} minutes, from {len(local)} segment(s); '
+                    f'{len(progress["queue"])} hour(s) left'
+                )
+                return True
+
+        # The segments, where the live backup keeps them: with one video per
+        # hour off, as the live backup would, and when its video could not be
+        # made, so that nothing of the hour is lost.
+        kept = {k: self.state.get(k) for k in ('last_upload', 'last_upload_file')}
+        try:
+            copied = self.copy_segments(hour, camera, now)
+        except Stopped:
+            raise
+        except Exception as error:  # noqa: BLE001
+            if gone():
+                return self._backfill_skip(
+                    progress, key, 'deleted', 'Frigate deleted it while it was being copied',
+                    spent=True,
+                )
+            failed(f'Backfilling the segments of {key} (tried again next cycle)', error)
+            return True
+        finally:
+            # The sensor's state is when the live backup last uploaded.
+            self.state.update(kept)
+        if not copied:
+            return self._backfill_skip(
+                progress, key, 'deleted', 'Frigate deleted it before its turn', spent=True
+            )
+        if self.settings.consolidate:
+            progress['failed'].append(key)
+            self.state.setdefault('video_trouble', {})[key] = BACKFILL_FAILED
+            self._backfill_next(progress)
+            self.log.warning(
+                f'Backfill: no video could be made of {key}, so its {copied} segment(s) '
+                f'went up to {self.segments_path(hour, camera)} instead; '
+                f'{len(progress["queue"])} hour(s) left'
+            )
+        else:
+            progress['done'] += 1
+            self._backfill_next(progress)
+            self.log.info(
+                f'Backfill: copied the {copied} segment(s) of {key}; '
+                f'{len(progress["queue"])} hour(s) left'
+            )
+        return True
+
+    def _announce_backfill(self, progress):
+        """Tells Home Assistant, once, that the backfill is finished."""
+        if progress.get('notified'):
+            return
+        skipped = progress['skipped']
+        total = sum(skipped.values())
+        message = (
+            f'Frigate Backup has finished backing up the recordings Frigate held from '
+            f'before {parse_hour(progress["before"]):%Y-%m-%d %H}:00 UTC. '
+            f'{progress["done"]} hour(s) went up to {self.settings.remote}, and '
+            f'{total} were skipped'
+        )
+        reasons = [
+            f'{skipped[reason]} {why}' for reason, why in BACKFILL_SKIPS.items()
+            if skipped.get(reason)
+        ]
+        message += f': {", ".join(reasons)}.' if reasons else '.'
+        if progress['failed']:
+            hours = '; '.join(
+                f'{k.rsplit(" ", 1)[0]} at {parse_hour(k.rsplit(" ", 1)[1]):%Y-%m-%d %H}:00 UTC'
+                for k in progress['failed']
+            )
+            message += (
+                f' No video could be made of {len(progress["failed"])} hour(s), whose '
+                f'10-second segments went up to {self.settings.remote}/segments instead: '
+                f'{hours}.'
+            )
+        else:
+            message += ' None failed.'
+        try:
+            self.home_assistant(
+                'POST',
+                'services/persistent_notification/create',
+                {
+                    'message': self.redact(message),
+                    'notification_id': BACKFILL_NOTIFICATION_ID,
+                    'title': 'Frigate Backup finished the backfill',
+                },
+            )
+        except HA_ERRORS as error:
+            # Tried again next cycle.
+            self.log.warning(f'Could not raise the notification {BACKFILL_NOTIFICATION_ID}: {error}')
+            return
+        progress['notified'] = True
+        self.save()
+        self.log.info('Told Home Assistant the backfill is finished')
+
+    def backfill_attributes(self):
+        """The backfill's progress, as the sensor shows it."""
+        progress = self.state.get('backfill')
+        if not progress:
+            status = 'waiting' if self.settings.backfill else 'off'
+            return {
+                'backfill_hours_done': None,
+                'backfill_hours_failed': None,
+                'backfill_hours_left': None,
+                'backfill_hours_skipped': None,
+                'backfill_status': status,
+            }
+        status = progress['status']
+        if status == 'running' and not self.settings.backfill:
+            status = 'paused'
+        return {
+            'backfill_hours_done': progress['done'],
+            'backfill_hours_failed': len(progress['failed']),
+            'backfill_hours_left': len(progress['queue']),
+            'backfill_hours_skipped': sum(progress['skipped'].values()),
+            'backfill_status': status,
+        }
+
+    # -- step 5: status ----------------------------------------------------------
 
     def report(self, now, errors, footage_errors=(), footage_since=()):
         """Updates the sensor, and the two notifications.
@@ -1740,6 +2204,7 @@ class Backup:
             1 for e in state['hours'].values() if e['status'] in ('pending', 'uploaded')
         )
         attributes = {
+            **self.backfill_attributes(),
             'device_class': 'timestamp',
             'failing_since': failing_since,
             'friendly_name': 'Frigate Backup',

@@ -1831,6 +1831,349 @@ class RetentionRuns(BackupTest):
         self.assertIn('has written no segment', created[-1]['message'])
 
 
+class Backfill(BackupTest):
+    """The hours Frigate held from before the first hour the application
+    watched. Every test starts the application at 13:05, so its first watched
+    hour is 12:00, and puts older recordings at 09:00, 10:00 and 11:00."""
+
+    START = at('2026-12-06T13:05:00')
+
+    def setUp(self):
+        super().setUp()
+        self.options['backfill'] = True
+        for hour in ('09', '10', '11', '12', '13'):
+            self.minutes(at(f'2026-12-06T{hour}:00:00'), 3)
+
+    def requested(self):
+        return [dt.datetime.fromtimestamp(start, UTC).strftime('%H') for _, start in self.frigate.requests]
+
+    def progress(self):
+        return self.state()['backfill']
+
+    def finished(self):
+        return [
+            body for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
+            if body['notification_id'] == fb.BACKFILL_NOTIFICATION_ID
+        ]
+
+    def test_the_oldest_hour_goes_first_one_a_cycle(self):
+        self.assertEqual(self.backup().run_cycle(self.START), [])
+        # Only the hours before the first watched one, and one a cycle.
+        self.assertEqual(self.progress()['before'], '2026-12-06T12')
+        self.assertEqual(self.requested(), ['09'])
+        self.assertEqual(self.progress()['queue'], ['front_door 2026-12-06T10', 'front_door 2026-12-06T11'])
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:07:00')), [])
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:09:00')), [])
+        self.assertEqual(self.requested(), ['09', '10', '11'])
+        for hour in ('09', '10', '11'):
+            # Named and placed as the live backup names them: 09:00 UTC is
+            # 06h in São Paulo.
+            video = self.video(at(f'2026-12-06T{hour}:00:00'))
+            self.assertTrue(os.path.exists(video), hour)
+            self.assertGreater(os.path.getsize(video), 0.9 * 3 * SEGMENT_SIZE)
+            # Straight to the video: no segment of the hour went up.
+            self.assertEqual(self.remote_segments(at(f'2026-12-06T{hour}:00:00')), [])
+        self.assertTrue(self.video(at('2026-12-06T09:00:00')).endswith('/front_door/2026-12-06/06h.mp4'))
+        log = self.output.getvalue()
+        self.assertEqual(log.count('Backfill: uploaded'), 3)
+        self.assertIn('2 hour(s) left', log)
+        # The live hours are the live backup's: 12:00 went up as segments,
+        # and becomes its video on its own schedule.
+        self.assertEqual(len(self.remote_segments(at('2026-12-06T12:00:00'))), 3)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:10:00')), [])
+        self.assertEqual(self.requested(), ['09', '10', '11', '12'])
+
+    def test_an_hour_whose_video_is_already_in_the_remote_is_skipped(self):
+        self.place(*os.path.relpath(self.video(at('2026-12-06T10:00:00')), self.remote()).split('/'))
+        backup = self.backup()
+        backup.run_cycle(self.START)
+        # Skipping costs no upload, so the cycle's hour is the next one.
+        backup.run_cycle(at('2026-12-06T13:07:00'))
+        self.assertEqual(self.requested(), ['09', '11'])
+        self.assertEqual(self.progress()['skipped'], {'in_remote': 1})
+        self.assertIn(
+            'Backfill: skipped front_door 2026-12-06T10, its video is already in the remote',
+            self.output.getvalue(),
+        )
+        with open(self.video(at('2026-12-06T10:00:00')), 'rb') as file:
+            self.assertEqual(file.read(), b'video')
+
+    def test_a_restart_goes_on_from_where_it_stopped(self):
+        self.backup().run_cycle(self.START)
+
+        # Stopped as 10:00's video streams: nothing of it is kept.
+        stopping = self.backup()
+        stream = stopping.stream_clip
+
+        def stream_clip(*args, **kwargs):
+            result = stream(*args, **kwargs)
+            stopping.stop()
+            return result
+
+        stopping.stream_clip = stream_clip
+        stopping.run_cycle(at('2026-12-06T13:07:00'))
+        self.assertIn('Stopping part way through the cycle', self.output.getvalue())
+        self.assertEqual(self.progress()['queue'][0], 'front_door 2026-12-06T10')
+
+        # Stopped after 10:00's video was moved into place, before the state
+        # said so: it is found whole, counted as uploaded, and not made again.
+        moved = self.backup()
+        upload = moved.upload_video
+
+        def upload_video(*args, **kwargs):
+            result = upload(*args, **kwargs)
+            raise fb.Stopped()
+
+        moved.upload_video = upload_video
+        moved.run_cycle(at('2026-12-06T13:09:00'))
+        self.assertEqual(self.requested(), ['09', '10', '10'])
+
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:11:00')), [])
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:13:00')), [])
+        # 12:00, the live backup's, came due at 13:10.
+        self.assertEqual(self.requested(), ['09', '10', '10', '12', '11'])
+        self.assertEqual(self.progress()['done'], 3)
+        self.assertEqual(self.progress()['skipped'], {})
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertEqual([p for p in os.listdir(self.remote('front_door', '2026-12-06')) if 'partial' in p], [])
+
+    def test_it_remembers_it_has_finished(self):
+        for minute in ('05', '07', '09'):
+            self.backup().run_cycle(at(f'2026-12-06T13:{minute}:00'))
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertEqual(len(self.finished()), 1)
+        message = self.finished()[0]['message']
+        self.assertIn('3 hour(s) went up', message)
+        self.assertIn('0 were skipped', message)
+        self.assertIn('None failed', message)
+
+        # Recordings Frigate had all along that it never listed, and the
+        # option left on: nothing more is done, and nothing said again.
+        self.minutes(at('2026-12-06T08:00:00'), 3)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:11:00')), [])
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:13:00')), [])
+        self.assertEqual(self.requested(), ['09', '10', '11', '12'])
+        self.assertEqual(len(self.finished()), 1)
+        self.assertEqual(self.sensor()['attributes']['backfill_status'], 'finished')
+
+    def test_a_video_that_cannot_be_made_sends_its_segments_instead(self):
+        self.frigate.mode = 'fail'
+        first = self.backup().run_cycle(self.START)
+        self.assertEqual(len(first), 1)
+        self.assertIn('Backfilling the video of front_door 2026-12-06T09 (attempt 1 of 3', first[0])
+        self.assertIn('Frigate answered 500', first[0])
+        self.assertEqual(self.remote_segments(at('2026-12-06T09:00:00')), [])
+        self.backup().run_cycle(at('2026-12-06T13:07:00'))
+        third = self.backup().run_cycle(at('2026-12-06T13:09:00'))
+        self.assertIn('attempt 3 of 3; its segments go up instead', third[0])
+        self.assertEqual(self.requested(), ['09', '09', '09'])
+        # Nothing is lost: the segments are where the live backup keeps them.
+        self.assertEqual(len(self.remote_segments(at('2026-12-06T09:00:00'))), 3)
+        self.assertFalse(os.path.exists(self.video(at('2026-12-06T09:00:00'))))
+        self.assertIn('Backfill: no video could be made of front_door 2026-12-06T09', self.output.getvalue())
+        # Reported as an hour given up on is.
+        videos = [
+            body for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
+            if body['notification_id'] == fb.VIDEO_NOTIFICATION_ID
+        ]
+        self.assertIn('front_door at 2026-12-06 09:00 UTC (the backfill could not make its video)', videos[-1]['message'])
+        # And the sensor's state is still the live backup's last upload.
+        self.assertNotIn('2026-12-06/09', self.sensor()['attributes']['last_upload_file'] or '')
+
+        self.frigate.mode = 'ok'
+        self.backup().run_cycle(at('2026-12-06T13:11:00'))
+        self.backup().run_cycle(at('2026-12-06T13:13:00'))
+        self.assertEqual(self.progress()['status'], 'finished')
+        message = self.finished()[0]['message']
+        self.assertIn('2 hour(s) went up', message)
+        self.assertIn('No video could be made of 1 hour(s)', message)
+        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 1)
+        # Still named while its segments are all there is of it.
+        videos = [
+            body for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
+            if body['notification_id'] == fb.VIDEO_NOTIFICATION_ID
+        ]
+        self.assertIn('front_door at 2026-12-06 09:00 UTC', videos[-1]['message'])
+
+    def test_frigate_deleting_an_hour_skips_it(self):
+        self.backup().run_cycle(self.START)
+        # Before its turn.
+        shutil.rmtree(os.path.join(self.recordings, '2026-12-06', '10'))
+        # And part way through making the video of the next.
+        backup = self.backup()
+        stream = backup.stream_clip
+
+        def stream_clip(hour, camera, destination, **kwargs):
+            folder = backup.local_dir(hour, camera)
+            for name in sorted(os.listdir(folder))[:2]:
+                os.unlink(os.path.join(folder, name))
+            return stream(hour, camera, destination, **kwargs)
+
+        backup.stream_clip = stream_clip
+        # Neither is an error, and neither holds the rest back.
+        self.assertEqual(backup.run_cycle(at('2026-12-06T13:07:00')), [])
+        log = self.output.getvalue()
+        self.assertIn('skipped front_door 2026-12-06T10, Frigate deleted it before its turn', log)
+        self.assertIn('skipped front_door 2026-12-06T11, Frigate deleted it while its video was being made', log)
+        self.assertEqual(self.progress()['skipped'], {'deleted': 2})
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertFalse(os.path.exists(self.video(at('2026-12-06T11:00:00'))))
+        self.assertEqual(self.remote_segments(at('2026-12-06T11:00:00')), [])
+        self.assertEqual([p for p in os.listdir(self.remote('front_door', '2026-12-06')) if 'partial' in p], [])
+        self.assertIn('2 deleted by Frigate before they could be uploaded', self.finished()[0]['message'])
+
+    def test_the_live_backup_comes_first(self):
+        backup = self.backup()
+        # A cycle whose live work took past half its interval leaves none.
+        backup.run_cycle(self.START, clock=lambda: self.START + dt.timedelta(seconds=61))
+        self.assertEqual(self.requested(), [])
+        self.assertIn('The backfill waits: this cycle has already taken 61 s', self.output.getvalue())
+
+        # A copy that fails leaves none either.
+        failing = self.backup()
+        copy = failing.copy_segments
+
+        def copy_segments(hour, camera, now):
+            if hour == at('2026-12-06T13:00:00'):
+                raise fb.BackupError('the remote is full')
+            return copy(hour, camera, now)
+
+        failing.copy_segments = copy_segments
+        self.assertEqual(len(failing.run_cycle(at('2026-12-06T13:07:00'))), 1)
+        self.assertEqual(self.requested(), [])
+
+        # Nor does a Frigate that is not answering.
+        self.frigate.mode = 'down'
+        self.backup().run_cycle(at('2026-12-06T13:09:00'))
+        self.assertEqual(self.requested(), [])
+        self.frigate.mode = 'ok'
+
+        # A live video that is due goes first, and the backfill gets the time
+        # it leaves.
+        self.backup().run_cycle(at('2026-12-06T13:11:00'))
+        self.assertEqual(self.requested(), ['12', '09'])
+
+        # While a backfilled video streams, the open hour's new segments are
+        # copied every interval, so the live backup keeps its pace. The clock
+        # stands still until the video starts, and then moves two minutes each
+        # time it is asked.
+        self.minutes(at('2026-12-06T10:30:00'), 360)  # over a megabyte of clip
+        self.minutes(at('2026-12-06T13:10:00'), 3)
+        start = at('2026-12-06T13:13:00')
+        ticks = [start]
+        streaming = [False]
+        during = []
+
+        def clock():
+            if streaming[0]:
+                ticks[0] += dt.timedelta(minutes=2)
+            return ticks[0]
+
+        backup = self.backup()
+        stream, copy = backup.stream_clip, backup.copy_segments
+
+        def stream_clip(*args, **kwargs):
+            streaming[0] = True
+            try:
+                return stream(*args, **kwargs)
+            finally:
+                streaming[0] = False
+
+        def copy_segments(hour, camera, now):
+            if streaming[0]:
+                during.append(f'{hour:%H}')
+            return copy(hour, camera, now)
+
+        backup.stream_clip, backup.copy_segments = stream_clip, copy_segments
+        self.assertEqual(backup.run_cycle(start, clock=clock), [])
+        self.assertEqual(self.requested(), ['12', '09', '10'])
+        self.assertIn('13', during)
+        self.assertEqual(len(self.remote_segments(at('2026-12-06T13:00:00'))), 6)
+        # The live backup never fell behind, so nothing was raised about it.
+        self.assertEqual(self.sensor()['attributes']['lag_minutes'], 0)
+        self.assertIsNone(self.sensor()['attributes']['failing_since'])
+        notified = {
+            body['notification_id']
+            for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
+        }
+        self.assertNotIn(fb.NOTIFICATION_ID, notified)
+
+    def test_hours_past_the_retention_are_skipped_and_the_rest_kept_as_long_as_any(self):
+        self.minutes(at('2026-12-04T09:00:00'), 3)
+        self.minutes(at('2026-12-05T20:00:00'), 3)
+        backup = self.backup(retention_days=1)
+        backup.run_cycle(self.START)
+        # 2026-12-04 09:00 ended more than a day before 13:00: never uploaded.
+        self.assertIn(
+            'Backfill: skipped front_door 2026-12-04T09, past the retention of 1 days',
+            self.output.getvalue(),
+        )
+        self.assertEqual(self.requested(), ['20'])
+        self.assertFalse(os.path.exists(self.video(at('2026-12-04T09:00:00'))))
+        self.assertTrue(os.path.exists(self.video(at('2026-12-05T20:00:00'))))
+        self.assertEqual(self.progress()['skipped'], {'expired': 1})
+
+        # The backfilled video is in the layout, so the retention deletes it
+        # once it is a day older than the newest hour, like any other.
+        self.minutes(at('2026-12-07T21:00:00'), 3)
+        self.backup(retention_days=1).run_cycle(at('2026-12-07T21:30:00'))
+        self.assertFalse(os.path.exists(self.video(at('2026-12-05T20:00:00'))))
+
+    def test_the_sensor_attributes(self):
+        self.backup(backfill=False).run_cycle(self.START)
+        self.assertEqual(
+            {k: v for k, v in self.sensor()['attributes'].items() if k.startswith('backfill')},
+            {
+                'backfill_hours_done': None,
+                'backfill_hours_failed': None,
+                'backfill_hours_left': None,
+                'backfill_hours_skipped': None,
+                'backfill_status': 'off',
+            },
+        )
+        self.frigate.mode = 'down'
+        self.backup().run_cycle(at('2026-12-06T13:07:00'))
+        self.assertEqual(self.sensor()['attributes']['backfill_status'], 'waiting')
+        self.frigate.mode = 'ok'
+
+        self.place(*os.path.relpath(self.video(at('2026-12-06T09:00:00')), self.remote()).split('/'))
+        self.backup().run_cycle(at('2026-12-06T13:09:00'))
+        attributes = self.sensor()['attributes']
+        self.assertEqual(attributes['backfill_status'], 'running')
+        self.assertEqual(attributes['backfill_hours_done'], 1)
+        self.assertEqual(attributes['backfill_hours_left'], 1)
+        self.assertEqual(attributes['backfill_hours_skipped'], 1)
+        self.assertEqual(attributes['backfill_hours_failed'], 0)
+
+        self.backup(backfill=False).run_cycle(at('2026-12-06T13:11:00'))
+        self.assertEqual(self.sensor()['attributes']['backfill_status'], 'paused')
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_left'], 1)
+
+        self.backup().run_cycle(at('2026-12-06T13:13:00'))
+        attributes = self.sensor()['attributes']
+        self.assertEqual(attributes['backfill_status'], 'finished')
+        self.assertEqual(attributes['backfill_hours_done'], 2)
+        self.assertEqual(attributes['backfill_hours_left'], 0)
+
+    def test_an_install_from_before_takes_its_first_hour_from_the_remote(self):
+        # Running since 11:00, from a version whose state did not keep it.
+        self.place(*os.path.relpath(self.video(at('2026-12-06T11:00:00')), self.remote()).split('/'))
+        with open(os.path.join(self.data, 'state.json'), 'w', encoding='utf-8') as file:
+            json.dump({'cursor': '2026-12-06T12', 'hours': {}}, file)
+        self.backup().run_cycle(self.START)
+        self.assertEqual(self.state()['first_hour'], '2026-12-06T11')
+        self.assertEqual(self.progress()['before'], '2026-12-06T11')
+        self.assertEqual(self.progress()['queue'], ['front_door 2026-12-06T10'])
+        self.assertEqual(self.requested(), ['09'])
+
+    def test_a_first_start_remembers_its_first_hour(self):
+        self.backup(backfill=False).run_cycle(self.START)
+        self.assertEqual(self.state()['first_hour'], '2026-12-06T12')
+        self.backup(backfill=False).run_cycle(at('2026-12-06T15:05:00'))
+        self.assertEqual(self.state()['first_hour'], '2026-12-06T12')
+
+
 class Pieces(unittest.TestCase):
     def test_duration_of_a_fragmented_mp4_fed_in_odd_pieces(self):
         for durations_in_trun in (False, True):

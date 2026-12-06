@@ -1,4 +1,10 @@
 configuration:
+  backfill:
+    description: >-
+      Uma vez, copia as gravações que o Frigate já tinha quando este aplicativo
+      começou, como um vídeo por hora, das mais antigas às mais novas, no tempo
+      que a cópia ao vivo deixa livre. Lembra quando terminou.
+    name: Copiar gravações anteriores
   cameras:
     description: >-
       As câmeras do Frigate a copiar, pelo nome que o Frigate dá a elas, como
