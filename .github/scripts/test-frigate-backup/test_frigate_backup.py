@@ -1921,7 +1921,7 @@ class Backfill(BackupTest):
         upload = moved.upload_video
 
         def upload_video(*args, **kwargs):
-            result = upload(*args, **kwargs)
+            upload(*args, **kwargs)
             raise fb.Stopped()
 
         moved.upload_video = upload_video
