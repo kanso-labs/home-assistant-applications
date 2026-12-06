@@ -1930,6 +1930,7 @@ class Backup:
             self.save()
             self.log.info(
                 f'The backfill is finished: {progress["done"]} hour(s) uploaded, '
+                f'{len(progress.get("thinned") or [])} uploaded in part, '
                 f'{sum(progress["skipped"].values())} skipped, {backfill_failed(progress)} '
                 'failed'
             )
@@ -1992,6 +1993,9 @@ class Backup:
         requeued.append(key)
         queue = progress['queue']
         queue.append(queue.pop(0))
+        if progress.get('attempts'):
+            # Its video's own failures still count when its turn comes again.
+            progress.setdefault('held_attempts', {})[key] = progress['attempts']
         self._backfill_forget(progress)
         self.save()
         self.log.info(
@@ -2008,6 +2012,12 @@ class Backup:
         looked at at once.
         """
         key = progress['queue'][0]
+        held = progress.get('held_attempts') or {}
+        if key in held:
+            progress['attempts'] = held.pop(key)
+            if not held:
+                progress.pop('held_attempts')
+            self.save()
         camera, text = key.rsplit(' ', 1)
         hour = parse_hour(text)
         cutoff = floor_hour(now) - dt.timedelta(days=self.settings.retention_days)
@@ -2028,6 +2038,9 @@ class Backup:
             after = self.local_segments(hour, camera, now)
             return bool(set(local) - set(after))
 
+        # Set when Frigate deleted part of the hour a second time, which says
+        # nothing about making videos.
+        thinned = False
         attempts = progress.get('attempts', 0)
         if self.settings.consolidate and attempts < BACKFILL_ATTEMPTS:
             folder, name = video_name(hour, zone)
@@ -2072,6 +2085,7 @@ class Backup:
                         progress, key, hour, camera, now, 'its video was being made'
                     ):
                         return True
+                    thinned = True
                 else:
                     attempts += 1
                     progress['attempts'] = attempts
@@ -2142,7 +2156,15 @@ class Backup:
             return self._backfill_skip(
                 progress, key, 'deleted', 'Frigate deleted it before its turn', spent=True
             )
-        if self.settings.consolidate:
+        if thinned:
+            progress.setdefault('thinned', []).append(key)
+            self._backfill_next(progress)
+            self.log.warning(
+                f'Backfill: Frigate deleted part of {key} twice, so the {copied} segment(s) '
+                f'it still held went up to {self.segments_path(hour, camera)}; '
+                f'{len(progress["queue"])} hour(s) left'
+            )
+        elif self.settings.consolidate:
             progress['failed'].append(key)
             self.state.setdefault('video_trouble', {})[key] = BACKFILL_FAILED
             self._backfill_next(progress)
@@ -2197,6 +2219,17 @@ class Backup:
                 f' {len(uncopied)} hour(s) could not be uploaded at all, as their segments '
                 f'failed to copy {BACKFILL_ATTEMPTS} times: {hours}.'
             )
+        thinned = progress.get('thinned') or []
+        if thinned:
+            hours = '; '.join(
+                f'{k.rsplit(" ", 1)[0]} at {parse_hour(k.rsplit(" ", 1)[1]):%Y-%m-%d %H}:00 UTC'
+                for k in thinned
+            )
+            message += (
+                f' Frigate deleted part of {len(thinned)} hour(s) while they were going up, '
+                f'so the 10-second segments it still held of them went up to '
+                f'{self.settings.remote}/segments: {hours}.'
+            )
         if not progress['failed'] and not uncopied:
             message += ' None failed.'
         try:
@@ -2227,6 +2260,7 @@ class Backup:
                 'backfill_hours_failed': None,
                 'backfill_hours_left': None,
                 'backfill_hours_skipped': None,
+                'backfill_hours_thinned': None,
                 'backfill_status': status,
             }
         status = progress['status']
@@ -2237,6 +2271,7 @@ class Backup:
             'backfill_hours_failed': backfill_failed(progress),
             'backfill_hours_left': len(progress['queue']),
             'backfill_hours_skipped': sum(progress['skipped'].values()),
+            'backfill_hours_thinned': len(progress.get('thinned') or []),
             'backfill_status': status,
         }
 

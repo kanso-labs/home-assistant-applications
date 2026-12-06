@@ -2096,12 +2096,46 @@ class Backfill(BackupTest):
         self.assertEqual(self.progress()['status'], 'finished')
         self.assertEqual(self.progress()['skipped'], {})
         self.assertEqual(self.progress()['done'], 2)
-        self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 1)
+        # Nothing is wrong with making videos, so nothing raises that alarm.
+        self.assertEqual(self.state().get('video_trouble') or {}, {})
+        created = self.supervisor.posts('/core/api/services/persistent_notification/create')
+        self.assertNotIn(fb.VIDEO_NOTIFICATION_ID, [c['notification_id'] for c in created])
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 0)
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_thinned'], 1)
         self.assertEqual(self.sensor()['attributes']['backfill_hours_skipped'], 0)
+        self.assertIn(
+            'Backfill: Frigate deleted part of front_door 2026-12-06T09 twice, so the 1 '
+            'segment(s) it still held went up to',
+            self.output.getvalue(),
+        )
+        self.assertIn('2 hour(s) uploaded, 1 uploaded in part, 0 skipped, 0 failed',
+                      self.output.getvalue())
         message = self.finished()[0]['message']
         self.assertIn('0 were skipped.', message)
-        self.assertIn('No video could be made of 1 hour(s)', message)
+        self.assertNotIn('No video could be made', message)
+        self.assertIn('Frigate deleted part of 1 hour(s) while they were going up', message)
         self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertIn('None failed.', message)
+
+    def test_an_hour_sent_to_the_end_keeps_its_video_attempts(self):
+        key = 'front_door 2026-12-06T09'
+        self.frigate.mode = 'fail'
+        self.backup().run_cycle(self.START)
+        self.assertEqual(self.progress()['attempts'], 1)
+        # Its video fails again, this time because Frigate deleted part of it.
+        self.thinning(self.backup(), ('09',), keep=2).run_cycle(at('2026-12-06T13:07:00'))
+        self.assertEqual(self.progress()['queue'][-1], key)
+        self.assertEqual(self.progress()['held_attempts'], {key: 1})
+        self.assertNotIn('attempts', self.progress())
+        self.frigate.mode = 'ok'
+        for minute in ('09', '11'):
+            self.assertEqual(self.backup().run_cycle(at(f'2026-12-06T13:{minute}:00')), [])
+            # The hours in between start from nothing.
+            self.assertNotIn('attempts', self.progress())
+        self.frigate.mode = 'fail'
+        errors = self.backup().run_cycle(at('2026-12-06T13:13:00'))
+        self.assertIn(f'Backfilling the video of {key} (attempt 2 of 3', errors[0])
+        self.assertNotIn('held_attempts', self.progress())
 
     def test_a_stopped_camera_does_not_hold_the_backfill_back(self):
         self.frigate.configs['front_door'] = CONTINUOUS
@@ -2302,6 +2336,7 @@ class Backfill(BackupTest):
                 'backfill_hours_failed': None,
                 'backfill_hours_left': None,
                 'backfill_hours_skipped': None,
+                'backfill_hours_thinned': None,
                 'backfill_status': 'off',
             },
         )

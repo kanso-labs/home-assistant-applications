@@ -313,8 +313,10 @@ keeps continuous recording, the segments without motion go and those with motion
 stay. When it deletes part of an hour while that hour is being uploaded, the
 hour goes to the end of the list, by which time Frigate is done with it, and its
 video is made of what is left. If Frigate deletes part of it again then, what it
-still holds goes up as segments, as for a video that cannot be made, so nothing
-Frigate kept is lost.
+still holds goes up as segments to `segments/<date>/<hour>/<camera>/`, so
+nothing Frigate kept is lost. That hour is counted as uploaded in part, not as
+failed, since nothing is wrong with making videos. Segments a first try copied
+stay where they are, since they can hold footage Frigate has deleted since.
 
 An hour whose video cannot be made is tried in the next cycle, and again in the
 one after. If the third attempt fails too, its segments go up to
@@ -345,8 +347,8 @@ names. Progress is kept in `/data/state.json`, so a restart goes on from the
 hour it stopped at. The log has one line per hour, and the sensor's `backfill_`
 fields count the hours. When the last hour is done, a notification, **Frigate
 Backup finished the backfill**, says how many hours went up, how many were
-skipped and why, which hours had no video made, and which could not be uploaded
-at all.
+skipped and why, which hours went up in part, which had no video made, and which
+could not be uploaded at all.
 
 ## Getting footage back
 
@@ -389,6 +391,7 @@ The application keeps a sensor up to date after every cycle:
 | `backfill_hours_left`         | Hours the backfill still has to look at                                  |
 | `backfill_hours_skipped`      | Hours the backfill skipped: already there, deleted or too old            |
 | `backfill_hours_failed`       | Hours whose video the backfill could not make, or that it gave up on     |
+| `backfill_hours_thinned`      | Hours Frigate deleted part of twice, whose remaining segments went up    |
 
 `lag_minutes` stays at 0 while every cycle copies what it finds, and grows by
 the minute while they fail, so it is what to build an automation on. The sensor
