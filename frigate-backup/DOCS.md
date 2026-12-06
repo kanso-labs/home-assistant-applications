@@ -270,10 +270,10 @@ to someone else, never holds the rest back for long. It is taken as one after
 three runs that failed to delete it, an hour apart, whether or not other files
 went beside it, since a delete can also fail part way for a passing reason. It
 is then left out of the runs after it, which go on to the next days, and tried
-again a week later. Each time it fails the sensor's `last_error` names it, and
-the log says how many such files each run leaves out. Once 100 files are left
-out, which most likely means the remote refuses every delete, each run says so
-in `last_error` too.
+again a week later. The run that sets it aside, and each that fails to delete it
+after that, name it in the sensor's `last_error`, and the log says how many such
+files each run leaves out. Once 100 files are left out, which most likely means
+the remote refuses every delete, each run says so in `last_error` too.
 
 That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
@@ -306,15 +306,15 @@ web interface can restore it.
 The application keeps a sensor up to date after every cycle:
 `sensor.frigate_backup`.
 
-| Field                         | What it says                                                     |
-| ----------------------------- | ---------------------------------------------------------------- |
-| State                         | When something was last uploaded, segment or hourly video        |
-| `lag_minutes`                 | How long since every finished segment was last in the remote     |
-| `last_error`, `last_error_at` | The last thing that failed, and when; kept after recovery        |
-| `failing_since`               | When copies to the remote began failing, or empty when they work |
-| `last_upload_file`            | The last file uploaded                                           |
-| `newest_segment`              | Each camera's newest finished segment in Frigate's recordings    |
-| `open_hours`                  | Hours copied but not yet turned into a video                     |
+| Field                         | What it says                                                             |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| State                         | When something was last uploaded, segment or hourly video                |
+| `lag_minutes`                 | How long since every finished segment was last in the remote             |
+| `last_error`, `last_error_at` | The last thing that failed, footage first, and when; kept after recovery |
+| `failing_since`               | When copies to the remote began failing, or empty when they work         |
+| `last_upload_file`            | The last file uploaded                                                   |
+| `newest_segment`              | Each camera's newest finished segment in Frigate's recordings            |
+| `open_hours`                  | Hours copied but not yet turned into a video                             |
 
 `lag_minutes` stays at 0 while every cycle copies what it finds, and grows by
 the minute while they fail, so it is what to build an automation on. The sensor
@@ -324,12 +324,12 @@ Assistant restarts until the next cycle writes it again, a few minutes later.
 
 When recordings have not reached the remote for more than 30 minutes, the
 application raises a persistent notification, **Frigate Backup is failing**,
-with the last error. That is when every copy of segments has failed, or when
-Frigate has stopped writing them: a camera that Frigate records continuously
-that has written no segment for 30 minutes, as when Frigate has stopped or lost
-the camera. The application raises it again every cycle while that lasts, so it
-comes back after Home Assistant restarts, and dismisses it once copies succeed
-and every such camera is writing again.
+with the last error about footage. That is when every copy of segments has
+failed, or when Frigate has stopped writing them: a camera that Frigate records
+continuously that has written no segment for 30 minutes, as when Frigate has
+stopped or lost the camera. The application raises it again every cycle while
+that lasts, so it comes back after Home Assistant restarts, and dismisses it
+once copies succeed and every such camera is writing again.
 
 Which cameras record continuously is read from Frigate's `/api/config`, which
 reflects the switches Frigate offers at runtime, from Home Assistant or MQTT, as
@@ -338,9 +338,11 @@ and `record.continuous.days` is above 0. A camera whose recording is off, or
 that keeps only what has motion, alerts or detections in it, can rightly write
 nothing for hours, so it raises nothing. When Frigate stops answering, the
 cameras it last reported are still watched. Only time the application was
-running to watch counts, so after the host was off for a while, the time it was
-off raises nothing. `newest_segment` shows, for every camera Frigate has, when
-it last wrote a segment, for an automation of your own on the others.
+running to watch counts, so after the host was off, however briefly, the time it
+was off raises nothing. A camera already reported as stopped before then is
+still reported from when it stopped. `newest_segment` shows, for every camera
+Frigate has, when it last wrote a segment, for an automation of your own on the
+others.
 
 An hourly video that fails, and is retried, shows in `last_error` alone, since
 its segments are safe in the remote. When an hour is given up on a day after it
