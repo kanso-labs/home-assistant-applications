@@ -1400,6 +1400,52 @@ class StoppedRecording(BackupTest):
         self.assertEqual(len(created), 5)
         self.assertIn('since 2026-12-06T13:02:00+00:00', created[-1]['message'])
 
+    def test_a_short_time_away_raises_nothing(self):
+        # The reviewer's probe: segments up to 12:59, the host off from 13:00
+        # to 13:25, less than STALE_AFTER, and Frigate slow to write again.
+        self.frigate.configs = {'front_door': CONTINUOUS}
+        self.minutes(at('2026-12-06T12:50:00'), 54)  # the last written at 12:59
+        before = self.backup()
+        for minute in range(52, 60, 2):
+            self.assertEqual(before.run_cycle(at(f'2026-12-06T12:{minute}:00')), [])
+        self.assertEqual(before.run_cycle(at('2026-12-06T13:00:00')), [])
+
+        # The 25 minutes away do not count, so the 32 since the last segment
+        # are 7 the application watched.
+        backup = self.backup()
+        for minute in range(25, 55, 2):
+            self.assertEqual(backup.run_cycle(at(f'2026-12-06T13:{minute}:00')), [], minute)
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/create'), []
+        )
+        self.assertIsNone(self.sensor()['attributes']['failing_since'])
+
+        # Half an hour watched without a segment is a stop, reported from the
+        # last segment moved on by the time away.
+        errors = backup.run_cycle(at('2026-12-06T13:55:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('for 31 minutes, since 2026-12-06 13:24', errors[0])
+
+    def test_a_long_catch_up_moves_the_heartbeat_with_each_hour(self):
+        # Five hours to copy after a stop, each taking ten minutes by the
+        # clock: the heartbeat follows the clock, so a restart part way
+        # through is not taken for time away.
+        for hour in range(9, 14):
+            self.minutes(at(f'2026-12-06T{hour:02}:00:00'), 3)
+        self.assertEqual(
+            self.backup(consolidate_hourly=False).run_cycle(at('2026-12-06T10:05:00')), []
+        )
+        readings = []
+
+        def clock():
+            readings.append(at('2026-12-06T13:05:00') + dt.timedelta(minutes=10 * len(readings)))
+            return readings[-1]
+
+        backup = self.backup(consolidate_hourly=False)
+        self.assertEqual(backup.run_cycle(at('2026-12-06T13:05:00'), clock=clock), [])
+        self.assertEqual(len(readings), 5)
+        self.assertEqual(self.state()['watched_until'], readings[-1].isoformat())
+
     def test_cameras_that_are_gone_leave_newest_segment(self):
         self.frigate.cameras = ['front_door', 'garage']
         for camera in self.frigate.cameras:
@@ -1699,6 +1745,90 @@ class RetentionRuns(BackupTest):
         for day, path in doomed.items():
             self.assertEqual(os.path.exists(path), day >= 27, day)
         self.assertIn('Retention deleted 6 file(s)', self.output.getvalue())
+
+
+    def test_a_delete_that_fails_part_way_removes_the_folders_it_emptied(self):
+        # The reviewer's probe: a run deletes 2026-11-20 to -22 and fails on
+        # -23 to -25. The folders it emptied go now, since no later run has a
+        # file in them to come back for.
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        paths = {
+            day: self.place('front_door', f'2026-11-{day}', '09h.mp4') for day in range(20, 26)
+        }
+        backup = self.refusing(
+            self.backup(retention_days=1), lambda path: path >= 'front_door/2026-11-23'
+        )
+        errors = backup.run_cycle(at('2026-12-06T13:00:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('3 not deleted', errors[0])
+        for day, path in paths.items():
+            self.assertEqual(os.path.isdir(os.path.dirname(path)), day >= 23, day)
+
+    def test_a_failed_rmdirs_does_not_hide_the_failed_delete(self):
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        for day in range(20, 26):
+            self.place('front_door', f'2026-11-{day}', '09h.mp4')
+        backup = self.refusing(
+            self.backup(retention_days=1), lambda path: path >= 'front_door/2026-11-23'
+        )
+        real = backup.rclone
+
+        def rclone(*args, **kwargs):
+            if args[0] == 'rmdirs':
+                raise fb.BackupError('rclone rmdirs failed: the remote is away')
+            return real(*args, **kwargs)
+
+        backup.rclone = rclone
+        errors = backup.run_cycle(at('2026-12-06T13:00:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('3 not deleted', errors[0])
+        self.assertNotIn('rmdirs', errors[0])
+        self.assertIn('Could not remove the empty folders of front_door/2026-11-20', self.output.getvalue())
+
+    def test_a_run_that_sets_some_aside_and_strikes_others_names_those_set_aside(self):
+        # Every delete refused. 2026-11-20 is set aside on the first day's
+        # third run. A week later its retry fails again, in the same run as
+        # 2026-11-21's first strike: that run names the one set aside, and is
+        # still tried again in an hour for the other.
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        first = self.place('front_door', '2026-11-20', '09h.mp4')
+        backup = self.refusing(self.backup(retention_days=1), lambda path: True)
+        for hour in (13, 14, 15):
+            self.assertEqual(len(backup.run_cycle(at(f'2026-12-06T{hour}:00:00'))), 1)
+        second = self.place('front_door', '2026-11-21', '09h.mp4')
+
+        errors = backup.run_cycle(at('2026-12-13T15:00:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn(
+            '1 file(s) past the retention could not be deleted, and are left out of the '
+            'next runs until they are tried again after 2026-12-20 15:00 UTC: '
+            'front_door/2026-11-20/09h.mp4. 1 other(s) are tried again in an hour. '
+            'rclone delete failed: 2 not deleted',
+            errors[0],
+        )
+        state = self.state()
+        self.assertEqual(list(state['retention_stuck']), ['front_door/2026-11-20/09h.mp4'])
+        self.assertEqual(state['retention_strikes'], {'front_door/2026-11-21/09h.mp4': 1})
+        self.assertEqual(state['last_retention'], '2026-12-06')
+        self.assertTrue(os.path.exists(first))
+        self.assertTrue(os.path.exists(second))
+
+    def test_a_footage_error_is_the_last_error_over_a_retention_one(self):
+        # Frigate stops at 23:39, and the next day's retention fails in the
+        # same cycle that first reports it: the notification quotes the stop.
+        self.frigate.configs = {'front_door': CONTINUOUS}
+        self.minutes(at('2026-12-06T23:38:00'), 6)
+        backup = self.refusing(self.backup(retention_days=1), lambda path: True)
+        self.assertEqual(backup.run_cycle(at('2026-12-06T23:40:00')), [])
+        self.place('front_door', '2026-11-20', '09h.mp4')
+
+        errors = backup.run_cycle(at('2026-12-07T00:15:00'))
+        self.assertEqual(len(errors), 2)
+        self.assertIn('rclone delete failed', errors[-1])
+        last_error = self.sensor()['attributes']['last_error']
+        self.assertIn('has written no segment', last_error)
+        created = self.supervisor.posts('/core/api/services/persistent_notification/create')
+        self.assertIn('has written no segment', created[-1]['message'])
 
 
 class Pieces(unittest.TestCase):

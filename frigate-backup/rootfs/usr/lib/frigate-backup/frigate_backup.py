@@ -627,11 +627,12 @@ class Backup:
         self.warned = set()
         # The time of this process's first cycle.
         self.started_at = None
-        # When the watch on the recordings starts again after a gap, the
-        # first cycle after the host or the application was away for longer
-        # than STALE_AFTER. Footage is only counted as stopped for time the
-        # application itself was there to watch. None when there was no gap.
-        self.watch_from = None
+        # The time before this process's first cycle that nobody watched the
+        # recordings: from the last heartbeat, or from the beginning when
+        # there is none, to the first cycle. Footage is only counted as
+        # stopped for time the application itself was there to watch. None
+        # when there was no such time.
+        self.unwatched = None
 
     def stop(self):
         """Asks the cycle to end between two hours, and ends rclone's run.
@@ -881,12 +882,14 @@ class Backup:
         Frigate that is down writes nothing, so nothing is copied and nothing
         fails, and this is the only way that shows.
 
-        Neither is earlier than the first cycle after a gap, when the
-        application was away for longer than STALE_AFTER. After the host was
-        off, that cycle can come before Frigate has finished a segment, and the
-        time the host was off is not the application's to report. A restart
-        with no such gap, as for an update, moves nothing, so a camera that
-        stopped before it is still reported from when it stopped.
+        Only the time the application was there to watch counts, so the time
+        it was away, from its last heartbeat to this process's first cycle,
+        moves "when" forward by as much. After the host was off, that cycle can
+        come before Frigate has finished a segment, and the time the host was
+        off is not the application's to report, however short. A camera that
+        was already reported stopped when the application went away, as for a
+        restart in the middle of a real stop, is still reported from when it
+        stopped.
         """
         newest = self.state.setdefault('newest_segment', {})
         if self.frigate_cameras is not None:
@@ -910,10 +913,13 @@ class Backup:
             if not self.selected(camera):
                 continue
             last = dt.datetime.fromisoformat(since)
-            if self.watch_from:
-                last = max(last, self.watch_from)
             if newest.get(camera):
                 last = max(last, dt.datetime.fromisoformat(newest[camera]))
+            if self.unwatched:
+                away, back = self.unwatched
+                reported = away is not None and away - last > STALE_AFTER
+                if not reported and last < back:
+                    last += back - (last if away is None else max(last, away))
             if now - last > STALE_AFTER:
                 stopped[camera] = last
         return stopped
@@ -1296,6 +1302,9 @@ class Backup:
             )
         doomed = sorted(doomed + retried)
         failure = None
+        # Whether the run is tried again in an hour, rather than done for the
+        # day.
+        again = False
         remaining = []
         if doomed:
             self.log.info(
@@ -1318,27 +1327,32 @@ class Backup:
                     ok_codes=(0, 3),
                 )
                 remaining = sorted(entry['Path'] for entry in self._entries(left))
-                if not remaining:
-                    raise
                 retry_at = now + RETENTION_STUCK_RETRY
+                set_aside = []
                 for path in remaining:
                     strikes[path] = strikes.get(path, 0) + 1
                     if path in retried or strikes[path] >= RETENTION_STRIKES:
                         stuck[path] = retry_at.isoformat()
                         strikes.pop(path)
-                if any(path not in stuck for path in remaining):
-                    # Which may be the remote rather than the files, even
-                    # when others went: tried again in an hour.
-                    raise
-                failure = BackupError(
-                    f'{len(remaining)} file(s) past the retention could not be deleted, '
-                    f'and are left out of the next runs until they are tried again '
-                    f'after {retry_at:%Y-%m-%d %H:%M} UTC: '
-                    + ', '.join(remaining[:5])
-                    + (f' and {len(remaining) - 5} more' if len(remaining) > 5 else '')
-                    + f'. {error}'
-                )
-                self.log.warning(str(failure))
+                        set_aside.append(path)
+                struck = len(remaining) - len(set_aside)
+                # Nothing left, or a file with a strike only, which may be the
+                # remote rather than the files, even when others went: tried
+                # again in an hour.
+                again = not remaining or struck > 0
+                failure = error
+                if set_aside:
+                    failure = BackupError(
+                        f'{len(set_aside)} file(s) past the retention could not be deleted, '
+                        f'and are left out of the next runs until they are tried again '
+                        f'after {retry_at:%Y-%m-%d %H:%M} UTC: '
+                        + ', '.join(set_aside[:5])
+                        + (f' and {len(set_aside) - 5} more' if len(set_aside) > 5 else '')
+                        + '.'
+                        + (f' {struck} other(s) are tried again in an hour.' if struck else '')
+                        + f' {error}'
+                    )
+                    self.log.warning(str(failure))
             finally:
                 os.unlink(listing.name)
             for path in doomed:
@@ -1346,13 +1360,23 @@ class Backup:
                     strikes.pop(path, None)
                     stuck.pop(path, None)
             # Then the folders that left empty, inside the date folders the
-            # deleted files were in, and those themselves. Nothing outside
-            # them is looked at, and rmdirs removes only empty folders.
+            # deleted files were in, and those themselves, even when some
+            # files failed: a date folder emptied now has no file for a later
+            # run to come back to it for. Nothing outside them is looked at,
+            # and rmdirs removes only empty folders.
             folders = sorted(
                 {'/'.join(path.split('/')[:2]) for path in doomed}
             )
             for folder in folders:
-                self.rclone('rmdirs', join(remote, folder), ok_codes=(0, 3))
+                try:
+                    self.rclone('rmdirs', join(remote, folder), ok_codes=(0, 3))
+                except BackupError as error:
+                    if not failure:
+                        raise
+                    # The delete's own failure is what last_error names.
+                    self.log.warning(f'Could not remove the empty folders of {folder}: {error}')
+            if again:
+                raise failure
         self.log.info(
             f'Retention deleted {len(doomed) - len(remaining)} file(s)'
             + (f' of hours that ended before {cutoff:%Y-%m-%d %H}:00 UTC' if cutoff else '')
@@ -1383,8 +1407,13 @@ class Backup:
 
     # -- the cycle -------------------------------------------------------------
 
-    def copy_hours(self, first, current, now, copy_failed, failed):
-        """Step 1: copies what is new, hour by hour from `first` to `current`."""
+    def copy_hours(self, first, current, now, copy_failed, failed, clock=None):
+        """Step 1: copies what is new, hour by hour from `first` to `current`.
+
+        A catch-up can take longer than STALE_AFTER, so the heartbeat moves on
+        with each hour, by `clock` when there is one, and a restart part way
+        through is not taken for time away.
+        """
         hours_state = self.state['hours']
         hour = first
         while hour <= current:
@@ -1416,6 +1445,10 @@ class Backup:
                     if self.local_segments(hour, camera, now):
                         hours_state.setdefault(key, {'status': 'pending'})
                     failed(f'Copying the segments of {key}', error, footage=True)
+            if clock:
+                self.state['watched_until'] = max(
+                    dt.datetime.fromisoformat(self.state['watched_until']), clock()
+                ).isoformat()
             hour += HOUR
 
     def run_cycle(self, now, clock=None):
@@ -1426,13 +1459,16 @@ class Backup:
         """
         if self.started_at is None:
             self.started_at = now
-            # A heartbeat, saved every cycle, says how long the application
-            # was away. Only a gap longer than STALE_AFTER moves the watch on
-            # the recordings forward, so a restart in the middle of a real
-            # stop neither dismisses its notification nor moves its "since".
+            # A heartbeat, saved every cycle and with every hour copied, says
+            # how long the application was away. That time does not count
+            # toward a stop in the recordings, and a camera already reported
+            # stopped before it is reported as it was, so a restart in the
+            # middle of a real stop neither dismisses its notification nor
+            # moves its "since". A clock that went back is no time away.
             watched = self.state.get('watched_until')
-            if not watched or now - dt.datetime.fromisoformat(watched) > STALE_AFTER:
-                self.watch_from = now
+            away = dt.datetime.fromisoformat(watched) if watched else None
+            if away is None or away < now:
+                self.unwatched = (away, now)
         self.state['watched_until'] = now.isoformat()
         errors = []
         footage_errors = []
@@ -1476,7 +1512,7 @@ class Backup:
 
         # Step 1: copy what is new, hour by hour from the oldest still open.
         copy_failed = set()
-        self.copy_hours(first, current, now, copy_failed, failed)
+        self.copy_hours(first, current, now, copy_failed, failed, clock)
         self.save()
         if not copy_failed:
             self.state['synced_at'] = now.isoformat()
@@ -1573,7 +1609,8 @@ class Backup:
                 self.state['watched_until'] = max(now, fresh).isoformat()
                 fresh_hour = floor_hour(fresh)
                 self.copy_hours(
-                    max(first, fresh_hour - HOUR), fresh_hour, fresh, copy_failed, failed
+                    max(first, fresh_hour - HOUR), fresh_hour, fresh, copy_failed, failed,
+                    clock,
                 )
                 self.save()
 
@@ -1630,7 +1667,8 @@ class Backup:
     def report(self, now, errors, footage_errors=(), footage_since=()):
         """Updates the sensor, and the two notifications.
 
-        Every error shows in the sensor's last_error. Footage not reaching the
+        The cycle's last error shows in the sensor's last_error, its last
+        footage error when it had one. Footage not reaching the
         remote, because copies of segments fail or because Frigate has stopped
         writing them, raises one notification. Hourly videos that have stopped
         being made, while their segments are safe in the remote, raise
@@ -1639,7 +1677,10 @@ class Backup:
         """
         state = self.state
         if errors:
-            state['last_error'] = errors[-1]
+            # Footage not reaching the remote is what the notification is
+            # about, so its error is the one it quotes, over any other the
+            # same cycle had.
+            state['last_error'] = (footage_errors or errors)[-1]
             state['last_error_at'] = now.isoformat()
         if footage_errors:
             since = [dt.datetime.fromisoformat(state.get('failing_since') or now.isoformat())]
