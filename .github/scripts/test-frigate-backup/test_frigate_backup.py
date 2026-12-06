@@ -26,6 +26,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import zoneinfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -531,11 +532,18 @@ class FailedClip(BackupTest):
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
         self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID] * 2)
 
-        # The next hour's video works, and the notification goes.
+        # The next hour's video works, and the hour given up on is still
+        # named, since its segments are still all there is of it.
         self.minutes(at('2026-12-07T14:00:00'), 3)
         self.backup().run_cycle(at('2026-12-07T14:30:00'))
         self.assertEqual(self.backup().run_cycle(at('2026-12-07T15:10:00')), [])
         self.assertTrue(os.path.exists(self.video(at('2026-12-07T14:00:00'))))
+        self.assertEqual(self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), [])
+        created = self.supervisor.posts('/core/api/services/persistent_notification/create')
+        self.assertIn('front_door at 2026-12-06 13:00 UTC (gave up', created[-1]['message'])
+
+        # Once its segments are past the retention, the notification goes.
+        self.backup().run_cycle(at('2027-01-05T14:10:00'))
         dismissed = self.supervisor.posts('/core/api/services/persistent_notification/dismiss')
         self.assertEqual(dismissed, [{'notification_id': fb.VIDEO_NOTIFICATION_ID}])
 
@@ -925,6 +933,65 @@ class Interrupted(BackupTest):
         self.assertIn('consolidate_hourly is off; dismissed the notification', self.output.getvalue())
         self.assertNotIn('Hourly videos work again', self.output.getvalue())
 
+    def test_one_cameras_video_leaves_another_cameras_notification(self):
+        # The reviewer's probe: garage gave up on an hour yesterday, and its
+        # videos now fail in a way nobody expected, while front_door's work.
+        self.frigate.cameras = ['front_door', 'garage']
+        thirteen = at('2026-12-06T13:00:00')
+        for camera in self.frigate.cameras:
+            self.minutes(thirteen, 6, camera)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        refused = {'front_door'}
+
+        def backup():
+            instance = self.backup()
+            real = instance.stream_clip
+
+            def stream_clip(hour, camera, destination):
+                if camera == 'garage':
+                    raise TypeError('a clip nobody expected')
+                if camera in refused:
+                    raise fb.BackupError('Frigate is busy')
+                return real(hour, camera, destination)
+
+            instance.stream_clip = stream_clip
+            instance.state.setdefault('video_trouble', {}).setdefault(
+                'garage 2026-12-05T10', fb.GAVE_UP
+            )
+            return instance
+
+        first = backup()
+        first.state['videos_notified'] = True
+        self.assertEqual(len(first.run_cycle(at('2026-12-06T14:10:00'))), 2)
+        trouble = {
+            'garage 2026-12-05T10': fb.GAVE_UP,
+            'garage 2026-12-06T13': 'TypeError: a clip nobody expected',
+        }
+        self.assertEqual(self.state()['video_trouble'], trouble)
+
+        # front_door's video is made, and garage's trouble stays named.
+        refused.clear()
+        self.assertEqual(len(backup().run_cycle(at('2026-12-06T14:12:00'))), 1)
+        self.assertTrue(os.path.exists(self.video(thirteen, 'front_door')))
+        self.assertFalse(os.path.exists(self.video(thirteen, 'garage')))
+        self.assertEqual(self.state()['video_trouble'], trouble)
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), []
+        )
+        created = self.supervisor.posts('/core/api/services/persistent_notification/create')
+        self.assertIn('garage at 2026-12-05 10:00 UTC (gave up', created[-1]['message'])
+        self.assertIn('garage at 2026-12-06 13:00 UTC (TypeError', created[-1]['message'])
+
+        # garage's own video clears its own failure, while the hour it gave up
+        # on is named until its segments are past the retention.
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:30:00')), [])
+        self.assertTrue(os.path.exists(self.video(thirteen, 'garage')))
+        self.assertEqual(self.state()['video_trouble'], {'garage 2026-12-05T10': fb.GAVE_UP})
+        self.assertIn('Hourly videos of garage are being made again', self.output.getvalue())
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), []
+        )
+
     def test_the_video_notification_forgets_hours_and_cameras_that_are_gone(self):
         now = at('2026-12-06T14:10:00')
         backup = self.backup()
@@ -1303,6 +1370,36 @@ class StoppedRecording(BackupTest):
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
         self.assertEqual([c['notification_id'] for c in created], [fb.NOTIFICATION_ID])
 
+    def test_a_restart_during_a_real_stop_keeps_the_notification(self):
+        # The reviewer's probe: Frigate stops at 13:02, the notification is
+        # up, and the application restarts 40 minutes in, as for an update.
+        self.frigate.configs = {'front_door': CONTINUOUS}
+        self.minutes(at('2026-12-06T13:00:00'), 6)  # the last written at 13:01
+        backup = self.backup()
+        self.assertEqual(backup.run_cycle(at('2026-12-06T13:02:00')), [])
+        for minute in range(4, 36, 2):
+            backup.run_cycle(at(f'2026-12-06T13:{minute:02}:00'))
+        self.assertEqual(self.sensor()['attributes']['failing_since'], '2026-12-06T13:02:00+00:00')
+        self.assertEqual(
+            len(self.supervisor.posts('/core/api/services/persistent_notification/create')), 1
+        )
+        for minute in range(36, 42, 2):
+            backup.run_cycle(at(f'2026-12-06T13:{minute}:00'))
+
+        # The restart: the last cycle was two minutes before it, so this is
+        # no gap, and the stop is still reported from when it began.
+        restarted = self.backup()
+        errors = restarted.run_cycle(at('2026-12-06T13:42:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('for 40 minutes, since 2026-12-06 13:02', errors[0])
+        self.assertEqual(self.sensor()['attributes']['failing_since'], '2026-12-06T13:02:00+00:00')
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), []
+        )
+        created = self.supervisor.posts('/core/api/services/persistent_notification/create')
+        self.assertEqual(len(created), 5)
+        self.assertIn('since 2026-12-06T13:02:00+00:00', created[-1]['message'])
+
     def test_cameras_that_are_gone_leave_newest_segment(self):
         self.frigate.cameras = ['front_door', 'garage']
         for camera in self.frigate.cameras:
@@ -1443,13 +1540,18 @@ class RetentionRuns(BackupTest):
             errors += [(now, e) for e in backup.run_cycle(now)]
             now += fb.HOUR
 
-        # One run a day, and only the first said what failed.
-        self.assertEqual(len(listings), 6)
-        self.assertEqual([when for when, _ in errors], [at('2026-12-06T13:00:00')])
+        # Three runs an hour apart on the first day, the third of which sets
+        # the file aside, then one a day.
+        self.assertEqual(len(listings), 8)
+        self.assertEqual(
+            [when for when, _ in errors],
+            [at(f'2026-12-06T{hour}:00:00') for hour in (13, 14, 15)],
+        )
+        self.assertNotIn('left out', errors[1][1])
         self.assertIn(
             '1 file(s) past the retention could not be deleted, and are left out of the '
-            'next runs until they are tried again after 2026-12-13 13:00 UTC: ' + stuck,
-            errors[0][1],
+            'next runs until they are tried again after 2026-12-13 15:00 UTC: ' + stuck,
+            errors[2][1],
         )
         self.assertIn('Leaving out 1 file(s) past the retention', self.output.getvalue())
         # The first run took the six days it could of its window, each after
@@ -1459,17 +1561,144 @@ class RetentionRuns(BackupTest):
 
         # A week after it failed it is tried again, still in vain, and the
         # window moves on regardless.
-        errors = backup.run_cycle(at('2026-12-13T13:00:00'))
+        errors = backup.run_cycle(at('2026-12-13T15:00:00'))
         self.assertEqual(len(errors), 1)
-        self.assertIn('after 2026-12-20 13:00 UTC', errors[0])
+        self.assertIn('after 2026-12-20 15:00 UTC', errors[0])
         self.assertIn('Trying again to delete 1 file(s)', self.output.getvalue())
         self.assertFalse(os.path.exists(paths[days[48]]))
 
         # Deletable at last, it goes at its next try.
         refuse[0] = False
-        self.assertEqual(backup.run_cycle(at('2026-12-20T13:00:00')), [])
+        self.assertEqual(backup.run_cycle(at('2026-12-20T15:00:00')), [])
         self.assertFalse(os.path.exists(paths[first]))
         self.assertEqual(self.state()['retention_stuck'], {})
+
+    def refusing(self, backup, refused):
+        """Makes `backup`'s deletes skip the paths `refused` says, as rclone
+        goes on past a file it cannot delete, and fail at the end."""
+        real = backup.rclone
+
+        def rclone(*args, **kwargs):
+            if args[0] != 'delete':
+                return real(*args, **kwargs)
+            at_list = args.index('--files-from-raw') + 1
+            with open(args[at_list], encoding='utf-8') as file:
+                wanted = file.read().split()
+            kept = [p for p in wanted if refused(p)]
+            deletable = os.path.join(self.root, 'deletable.txt')
+            with open(deletable, 'w', encoding='utf-8') as file:
+                file.write('\n'.join(p for p in wanted if p not in kept) + '\n')
+            real(*args[:at_list], deletable, *args[at_list + 1 :], **kwargs)
+            if kept:
+                raise fb.BackupError(f'rclone delete failed: {len(kept)} not deleted')
+            return None
+
+        backup.rclone = rclone
+        return backup
+
+    def test_a_window_nothing_can_be_deleted_from(self):
+        # Every delete refused, as when rclone may only touch what it made:
+        # two runs an hour apart fail and are tried again, the third sets
+        # the files aside, and the runs after it are quiet.
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        paths = [self.place('front_door', f'2026-11-{day}', '09h.mp4') for day in (20, 21, 22)]
+        backup = self.refusing(self.backup(retention_days=1), lambda path: True)
+        with unittest.mock.patch.object(fb, 'RETENTION_STUCK_WARN', 3):
+            first = backup.run_cycle(at('2026-12-06T13:00:00'))
+            self.assertEqual(len(first), 1)
+            self.assertIn('3 not deleted', first[0])
+            self.assertNotIn('left out', first[0])
+            self.assertEqual(backup.run_cycle(at('2026-12-06T13:30:00')), [])
+            self.assertEqual(len(backup.run_cycle(at('2026-12-06T14:00:00'))), 1)
+            self.assertEqual(set(self.state()['retention_strikes'].values()), {2})
+            self.assertEqual(self.state()['retention_stuck'], {})
+
+            third = backup.run_cycle(at('2026-12-06T15:00:00'))
+            self.assertEqual(len(third), 1)
+            self.assertIn(
+                '3 file(s) past the retention could not be deleted, and are left out',
+                third[0],
+            )
+            # Three are the most this test lets be set aside before it says the
+            # remote refuses every delete.
+            self.assertIn('3 file(s) past the retention are set aside', third[0])
+            state = self.state()
+            self.assertEqual(len(state['retention_stuck']), 3)
+            self.assertEqual(state['retention_strikes'], {})
+            self.assertEqual(state['last_retention'], '2026-12-06')
+
+            # Quiet for the rest of the day, and the next day leaves them out,
+            # saying in last_error how many are held.
+            for hour in range(16, 24):
+                self.assertEqual(backup.run_cycle(at(f'2026-12-06T{hour}:00:00')), [])
+            nextday = backup.run_cycle(at('2026-12-07T13:00:00'))
+            self.assertEqual(len(nextday), 1)
+            self.assertNotIn('could not be deleted,', nextday[0])
+            self.assertIn('3 file(s) past the retention are set aside', nextday[0])
+        self.assertIn('Leaving out 3 file(s) past the retention', self.output.getvalue())
+        for path in paths:
+            self.assertTrue(os.path.exists(path), path)
+
+    def test_a_delete_that_fails_part_way_sets_nothing_aside_at_once(self):
+        # The reviewer's probe: half of a run's files fail for a passing
+        # reason. They are tried again an hour later, not a week later.
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        paths = {
+            day: self.place('front_door', f'2026-11-{day}', '09h.mp4') for day in range(20, 26)
+        }
+        flaky = [True]
+        backup = self.refusing(
+            self.backup(retention_days=1), lambda path: flaky[0] and path >= 'front_door/2026-11-23'
+        )
+        errors = backup.run_cycle(at('2026-12-06T13:00:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertNotIn('left out', errors[0])
+        for day, path in paths.items():
+            self.assertEqual(os.path.exists(path), day >= 23, day)
+        self.assertEqual(self.state()['retention_stuck'], {})
+        self.assertEqual(len(self.state()['retention_strikes']), 3)
+
+        flaky[0] = False
+        self.assertEqual(backup.run_cycle(at('2026-12-06T14:00:00')), [])
+        for path in paths.values():
+            self.assertFalse(os.path.exists(path), path)
+        state = self.state()
+        self.assertEqual(state['retention_stuck'], {})
+        self.assertEqual(state['retention_strikes'], {})
+
+    def test_a_retry_the_same_day_keeps_the_window_of_the_first_attempt(self):
+        # The first attempt deletes nothing at all, and fixes the window at
+        # seven days from the oldest hour then due. By the retry, hours later,
+        # that oldest file has gone by hand, and the cutoff has moved: the
+        # retry deletes nothing past the first attempt's window all the same.
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        doomed = {
+            day: self.place('front_door', f'2026-11-{day}', '09h.mp4') for day in range(20, 30)
+        }
+        fail = [True]
+        backup = self.backup(retention_days=1)
+        real = backup.rclone
+
+        def rclone(*args, **kwargs):
+            if args[0] == 'delete' and fail[0]:
+                raise fb.BackupError('rclone delete failed: the remote is away')
+            return real(*args, **kwargs)
+
+        backup.rclone = rclone
+        self.assertEqual(len(backup.run_cycle(at('2026-12-06T13:00:00'))), 1)
+        window = self.state()['retention_window']
+        # Seven days from the oldest due, 2026-11-20 09:00 in São Paulo.
+        self.assertEqual(window, {'day': '2026-12-06', 'limit': '2026-11-27T12:00:00+00:00'})
+        for path in doomed.values():
+            self.assertTrue(os.path.exists(path), path)
+
+        os.remove(doomed[20])
+        fail[0] = False
+        self.assertEqual(backup.run_cycle(at('2026-12-06T20:00:00')), [])
+        self.assertEqual(self.state()['retention_window'], window)
+        for day, path in doomed.items():
+            self.assertEqual(os.path.exists(path), day >= 27, day)
+        self.assertIn('Retention deleted 6 file(s)', self.output.getvalue())
 
 
 class Pieces(unittest.TestCase):

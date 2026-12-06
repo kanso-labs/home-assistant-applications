@@ -27,19 +27,20 @@ notification appear in Home Assistant.
 2. Add this repository to your Home Assistant instance.
 3. Install the "Frigate Backup" application.
 4. Copy `rclone.conf` into this application's configuration folder,
-   `addon_configs/2dd33fbd_frigate-backup`. Its name carries the same prefix as
-   the application's **Hostname** on the **Info** tab. Any of these reaches it:
+   `2dd33fbd_frigate-backup`. Its name carries the same prefix as the
+   application's **Hostname** on the **Info** tab. Where that folder is depends
+   on the application you reach it from:
+   - **Terminal & SSH**, the official application:
+     `/app_configs/2dd33fbd_frigate-backup`.
+   - **Samba share**: the `app_configs` share, which is on unless it was removed
+     from the shares the Samba application offers.
+   - **Advanced SSH & Web Terminal**, the community application:
+     `/addon_configs/2dd33fbd_frigate-backup`.
    - **Studio Code Server**: drag `rclone.conf` onto
      `addon_configs/2dd33fbd_frigate-backup` in its Explorer, or select
      **Upload...** from that folder's menu. Do not open the file there, since
      the editor shows the token. Copy and Paste in the Explorer fail when Home
      Assistant is reached over plain `http`.
-   - **Samba share**: the `addon_configs` share, once it is turned on in the
-     Samba application's configuration.
-   - **Advanced SSH & Web Terminal**, the community application:
-     `/addon_configs/2dd33fbd_frigate-backup`. The official **Terminal & SSH**
-     application cannot reach this folder: it has no `/addon_configs`, and a
-     folder made there with `mkdir` is only inside its own container.
 5. If the remote in `rclone.conf` is not called `gdrive`, set **Remote** on the
    **Configuration** tab to its name.
 6. Start it, and check the log. Within a few minutes it says it copied the first
@@ -265,11 +266,14 @@ fails is tried again an hour later, not every cycle, and never reaches past the
 days its first attempt that day chose.
 
 A file the remote will not delete, such as one in a shared folder that belongs
-to someone else, never holds the rest back. It is taken as one when a run
-deletes other files beside it, or after three runs in a row that deleted
-nothing. It is then left out of the runs after it, which go on to the next days,
-and tried again a week later. Each time it fails the sensor's `last_error` names
-it, and the log says how many such files each run leaves out.
+to someone else, never holds the rest back for long. It is taken as one after
+three runs that failed to delete it, an hour apart, whether or not other files
+went beside it, since a delete can also fail part way for a passing reason. It
+is then left out of the runs after it, which go on to the next days, and tried
+again a week later. Each time it fails the sensor's `last_error` names it, and
+the log says how many such files each run leaves out. Once 100 files are left
+out, which most likely means the remote refuses every delete, each run says so
+in `last_error` too.
 
 That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
@@ -343,11 +347,13 @@ its segments are safe in the remote. When an hour is given up on a day after it
 ended, or a video fails in a way the application does not recognize, which the
 log then shows with a traceback, it raises a second notification, **Frigate
 Backup is not making hourly videos**. It names the hours, says their 10-second
-segments are safe in the remote, comes back every cycle like the first, and is
-dismissed once a video is made again, or once `consolidate_hourly` is turned
-off. An hour stops being named when it is no longer being tried, or, if it was
-given up on, once its segments are past the retention, and a camera when it is
-no longer backed up.
+segments are safe in the remote, and comes back every cycle like the first. An
+hour that failed in a way the application does not recognize stops being named
+once a video of that camera is made again, or once the hour is no longer being
+tried. An hour given up on stops being named about when its segments are past
+the retention. A camera stops being named when it is no longer backed up. The
+notification is dismissed when no hour is left to name, or once
+`consolidate_hourly` is turned off.
 
 ## Storage
 
