@@ -9,7 +9,7 @@
 # without one there is nothing to do but say where it goes. The file is never
 # read here, only looked for.
 if [[ ! -f /config/rclone.conf ]]; then
-  bashio::exit.nok "There is no rclone.conf in this application's configuration folder, addon_configs/2dd33fbd_frigate-backup on the host. The Documentation tab says how to make one."
+  bashio::exit.nok "There is no rclone.conf in this application's configuration folder, 2dd33fbd_frigate-backup. The Documentation tab says how to make one, and where that folder is in the application you copy it from."
 fi
 
 # rclone writes a refreshed OAuth token back into rclone.conf, so the file stays

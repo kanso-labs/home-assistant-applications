@@ -71,6 +71,20 @@ RETENTION_RETRY = dt.timedelta(hours=1)
 # lower retention_days, or a clock that jumped forward, and then it gives
 # whoever reads the log days to notice before a week more goes.
 RETENTION_CAP = dt.timedelta(days=7)
+# A file past the retention that a run could not delete, such as one the
+# remote refuses to remove, is left out of the runs after it, so that it never
+# holds the rest back, and tried again this long after.
+RETENTION_STUCK_RETRY = dt.timedelta(days=7)
+# A file is taken as one that cannot be deleted after this many failed runs,
+# which are an hour apart, RETENTION_RETRY, or at once when it fails at its
+# weekly retry. Other files going beside it prove nothing, since a delete can
+# fail part way for a passing reason, so a problem has to outlast two hours
+# before it sets anything aside.
+RETENTION_STRIKES = 3
+# Once this many files are set aside, the remote is most likely refusing every
+# delete, as when rclone may only touch files it made itself, and each run says
+# so in last_error rather than only in the log.
+RETENTION_STUCK_WARN = 100
 # The suffix of a video while it is uploaded and checked, before it is moved to
 # its own name.
 PARTIAL = '.partial'
@@ -83,6 +97,8 @@ DURATION_RATIO = 0.8
 ENTITY_ID = 'sensor.frigate_backup'
 NOTIFICATION_ID = 'frigate_backup_failing'
 VIDEO_NOTIFICATION_ID = 'frigate_backup_videos'
+# Why the video notification names an hour that was given up on.
+GAVE_UP = 'gave up a day after the hour ended'
 # What a call to Home Assistant can raise: no answer, an answer that is not
 # JSON, or one that breaks off part way.
 HA_ERRORS = (OSError, ValueError, http.client.HTTPException)
@@ -91,6 +107,17 @@ HA_ERRORS = (OSError, ValueError, http.client.HTTPException)
 RESERVED_CAMERA = 'segments'
 
 LOG_LEVELS = ['trace', 'debug', 'info', 'notice', 'warning', 'error', 'fatal']
+
+
+def ended(code):
+    """How a process ended, from its return code: 'exited with code 1', or
+    'was killed by SIGKILL' for the negative code Python gives a signal."""
+    if code is not None and code < 0:
+        try:
+            return f'was killed by {signal.Signals(-code).name}'
+        except ValueError:
+            return f'was killed by signal {-code}'
+    return f'exited with code {code}'
 
 
 class BackupError(Exception):
@@ -598,6 +625,13 @@ class Backup:
         self.stopping = False
         self.child = None
         self.warned = set()
+        # The time of this process's first cycle.
+        self.started_at = None
+        # When the watch on the recordings starts again after a gap, the
+        # first cycle after the host or the application was away for longer
+        # than STALE_AFTER. Footage is only counted as stopped for time the
+        # application itself was there to watch. None when there was no gap.
+        self.watch_from = None
 
     def stop(self):
         """Asks the cycle to end between two hours, and ends rclone's run.
@@ -684,7 +718,7 @@ class Backup:
         if process.returncode not in ok_codes:
             self._check_stop()
             raise BackupError(
-                f'rclone {args[0]} failed with code {process.returncode}: '
+                f'rclone {args[0]} failed: it {ended(process.returncode)}: '
                 + self.redact(self._tail(stderr))
             )
         return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
@@ -846,8 +880,19 @@ class Backup:
         or when it was first seen recording if it has written none since. A
         Frigate that is down writes nothing, so nothing is copied and nothing
         fails, and this is the only way that shows.
+
+        Neither is earlier than the first cycle after a gap, when the
+        application was away for longer than STALE_AFTER. After the host was
+        off, that cycle can come before Frigate has finished a segment, and the
+        time the host was off is not the application's to report. A restart
+        with no such gap, as for an update, moves nothing, so a camera that
+        stopped before it is still reported from when it stopped.
         """
         newest = self.state.setdefault('newest_segment', {})
+        if self.frigate_cameras is not None:
+            # Cameras Frigate no longer has, or that are no longer backed up.
+            for camera in [c for c in newest if not self.selected(c)]:
+                del newest[camera]
         current = floor_hour(now)
         for hour in (current - HOUR, current):
             for camera in self.local_cameras(hour):
@@ -865,6 +910,8 @@ class Backup:
             if not self.selected(camera):
                 continue
             last = dt.datetime.fromisoformat(since)
+            if self.watch_from:
+                last = max(last, self.watch_from)
             if newest.get(camera):
                 last = max(last, dt.datetime.fromisoformat(newest[camera]))
             if now - last > STALE_AFTER:
@@ -969,20 +1016,22 @@ class Backup:
                     # rclone gone before its input was all written, as when
                     # its token was revoked, is rclone's failure rather than
                     # the stream's, and its own words say why.
-                    exited = process.poll() is not None
+                    # Its code before it is killed: after, it would be the
+                    # kill's own.
+                    code = process.poll()
                     # Killed first: closing its input would tell rclone the
                     # clip had ended, and it would upload what it had.
                     self._kill(process)
                     self.child = None
                     self._check_stop()
                     message = f'The clip of {camera} broke off after {sent} bytes: {error!r}'
-                    if exited or isinstance(error, BrokenPipeError):
+                    if code is not None or isinstance(error, BrokenPipeError):
                         errors.seek(0)
-                        output = errors.read().decode(errors='replace')
-                        message += (
-                            f'. rclone had exited with code {process.returncode}: '
-                            + self.redact(self._tail(output))
-                        )
+                        output = self.redact(self._tail(errors.read().decode(errors='replace')))
+                        if code is not None:
+                            message += f'. rclone {ended(code)}: {output}'
+                        else:
+                            message += f'. rclone was still running, and was stopped: {output}'
                     raise BackupError(message)
                 except BaseException:
                     self._kill(process)
@@ -1000,7 +1049,7 @@ class Backup:
                     errors.seek(0)
                     output = errors.read().decode(errors='replace')
                     raise BackupError(
-                        f'rclone rcat failed with code {code}: '
+                        f'rclone rcat failed: it {ended(code)}: '
                         + self.redact(self._tail(output))
                     )
         return sent, parser.seconds()
@@ -1153,8 +1202,13 @@ class Backup:
         long outage keeps the last footage there is.
 
         One run deletes at most RETENTION_CAP of hours, the oldest, and leaves
-        the rest to the next day's run. A run that fails is tried again an hour
-        later, rather than listing the whole layout every cycle.
+        the rest to the next day's run. The window is fixed by the day's first
+        attempt, so a run tried again the same day never reaches further. A run
+        that fails is tried again an hour later, rather than listing the whole
+        layout every cycle.
+
+        A file a run could not delete is left out of the runs after it, so it
+        never holds the window in place, and tried again a week later.
         """
         today = now.astimezone(UTC).strftime('%Y-%m-%d')
         if self.state.get('last_retention') == today:
@@ -1178,15 +1232,21 @@ class Backup:
             remote,
             ok_codes=(0, 3),
         )
-        try:
-            entries = json.loads(result.stdout or '[]') if result.returncode == 0 else []
-        except ValueError as error:
-            raise BackupError(f'rclone lsjson returned something unreadable: {error}')
+        entries = self._entries(result)
         found = []
         for entry in entries:
             parsed = layout_hour(entry['Path'], zone)
             if parsed:
                 found.append((parsed[1], parsed[0], entry['Path']))
+        # Paths that could not be deleted before, and when each is tried
+        # again. One that has gone since, by hand or at its retry, is
+        # forgotten.
+        stuck = self.state.setdefault('retention_stuck', {})
+        strikes = self.state.setdefault('retention_strikes', {})
+        present = {path for _, _, path in found}
+        for kept in (stuck, strikes):
+            for path in [p for p in kept if p not in present]:
+                del kept[path]
         if found:
             newest = max(hour for hour, _, _ in found)
             anchor = min(floor_hour(now), newest)
@@ -1201,18 +1261,42 @@ class Backup:
             )
         else:
             cutoff, due = None, []
+        fresh = [(hour, path) for hour, path in due if path not in stuck]
+        retried = sorted(
+            path for _, path in due
+            if path in stuck and now >= dt.datetime.fromisoformat(stuck[path])
+        )
+        waiting = sum(1 for _, path in due if path in stuck) - len(retried)
+        if waiting:
+            self.log.warning(
+                f'Leaving out {waiting} file(s) past the retention that could not be '
+                'deleted before; each is tried again a week after it failed'
+            )
         doomed = []
-        if due:
-            limit = due[0][0] + RETENTION_CAP
-            doomed = sorted(path for hour, path in due if hour < limit)
-            left = len(due) - len(doomed)
+        if fresh:
+            window = self.state.get('retention_window') or {}
+            if window.get('day') == today:
+                limit = dt.datetime.fromisoformat(window['limit'])
+            else:
+                limit = fresh[0][0] + RETENTION_CAP
+                self.state['retention_window'] = {'day': today, 'limit': limit.isoformat()}
+            doomed = [path for hour, path in fresh if hour < limit]
+            left = len(fresh) - len(doomed)
             if left:
                 self.log.warning(
-                    f'{len(due)} file(s) are past the retention, more than '
+                    f'{len(fresh)} file(s) are past the retention, more than '
                     f'{RETENTION_CAP.days} days of hours. Deleting those of hours '
                     f'before {limit:%Y-%m-%d %H}:00 UTC now, and the other {left} '
                     'in the next runs, one a day'
                 )
+        if retried:
+            self.log.info(
+                f'Trying again to delete {len(retried)} file(s) past the retention '
+                'that could not be deleted before'
+            )
+        doomed = sorted(doomed + retried)
+        failure = None
+        remaining = []
         if doomed:
             self.log.info(
                 f'Deleting {len(doomed)} file(s) of hours that ended before '
@@ -1226,8 +1310,41 @@ class Backup:
                 # Drive is: a mistake here can still be undone for as long as
                 # Drive keeps it.
                 self.rclone('delete', remote, '--files-from-raw', listing.name)
+            except BackupError as error:
+                # rclone goes on past a file it cannot delete, so what is left
+                # of the list is what failed. Listed by name, not again whole.
+                left = self.rclone(
+                    'lsjson', '-R', '--files-only', '--files-from-raw', listing.name, remote,
+                    ok_codes=(0, 3),
+                )
+                remaining = sorted(entry['Path'] for entry in self._entries(left))
+                if not remaining:
+                    raise
+                retry_at = now + RETENTION_STUCK_RETRY
+                for path in remaining:
+                    strikes[path] = strikes.get(path, 0) + 1
+                    if path in retried or strikes[path] >= RETENTION_STRIKES:
+                        stuck[path] = retry_at.isoformat()
+                        strikes.pop(path)
+                if any(path not in stuck for path in remaining):
+                    # Which may be the remote rather than the files, even
+                    # when others went: tried again in an hour.
+                    raise
+                failure = BackupError(
+                    f'{len(remaining)} file(s) past the retention could not be deleted, '
+                    f'and are left out of the next runs until they are tried again '
+                    f'after {retry_at:%Y-%m-%d %H:%M} UTC: '
+                    + ', '.join(remaining[:5])
+                    + (f' and {len(remaining) - 5} more' if len(remaining) > 5 else '')
+                    + f'. {error}'
+                )
+                self.log.warning(str(failure))
             finally:
                 os.unlink(listing.name)
+            for path in doomed:
+                if path not in remaining:
+                    strikes.pop(path, None)
+                    stuck.pop(path, None)
             # Then the folders that left empty, inside the date folders the
             # deleted files were in, and those themselves. Nothing outside
             # them is looked at, and rmdirs removes only empty folders.
@@ -1237,11 +1354,32 @@ class Backup:
             for folder in folders:
                 self.rclone('rmdirs', join(remote, folder), ok_codes=(0, 3))
         self.log.info(
-            f'Retention deleted {len(doomed)} file(s)'
+            f'Retention deleted {len(doomed) - len(remaining)} file(s)'
             + (f' of hours that ended before {cutoff:%Y-%m-%d %H}:00 UTC' if cutoff else '')
         )
         self.state['last_retention'] = today
         self.state.pop('retention_tried_at', None)
+        if len(stuck) >= RETENTION_STUCK_WARN:
+            note = (
+                f'{len(stuck)} file(s) past the retention are set aside because '
+                f'{remote} would not delete them, so it keeps footage the retention '
+                'should have removed. Check that rclone may delete files there.'
+            )
+            failure = BackupError(f'{failure} {note}' if failure else note)
+            self.log.warning(note)
+        if failure:
+            # Done for the day all the same: what failed waits for its retry,
+            # and the sensor's last_error says so.
+            raise failure
+
+    @staticmethod
+    def _entries(result):
+        if result.returncode != 0:
+            return []
+        try:
+            return json.loads(result.stdout or '[]')
+        except ValueError as error:
+            raise BackupError(f'rclone lsjson returned something unreadable: {error}')
 
     # -- the cycle -------------------------------------------------------------
 
@@ -1286,6 +1424,16 @@ class Backup:
         `clock`, when given, is asked the time again between two videos, so
         the open hours' segments are copied as they are then.
         """
+        if self.started_at is None:
+            self.started_at = now
+            # A heartbeat, saved every cycle, says how long the application
+            # was away. Only a gap longer than STALE_AFTER moves the watch on
+            # the recordings forward, so a restart in the middle of a real
+            # stop neither dismisses its notification nor moves its "since".
+            watched = self.state.get('watched_until')
+            if not watched or now - dt.datetime.fromisoformat(watched) > STALE_AFTER:
+                self.watch_from = now
+        self.state['watched_until'] = now.isoformat()
         errors = []
         footage_errors = []
         footage_since = []
@@ -1349,6 +1497,10 @@ class Backup:
                 since=last,
             )
         videos = self.state.setdefault('video_trouble', {})
+        if not self.settings.consolidate and videos:
+            # No video is tried any more, so none can be said to fail.
+            self.log.info('consolidate_hourly is off, so the hourly videos are not watched')
+            videos.clear()
 
         # Step 2: one video for each hour that is over.
         for key in sorted(hours_state, key=lambda k: (k.split(' ')[1], k)):
@@ -1391,7 +1543,7 @@ class Backup:
                         kept = {}
                     if kept:
                         entry['status'] = 'kept'
-                        videos[key] = 'gave up a day after the hour ended'
+                        videos[key] = GAVE_UP
                         self.log.warning(
                             f'Gave up on the video of {key}; its segments stay in the '
                             f'remote until the retention deletes them'
@@ -1399,10 +1551,18 @@ class Backup:
             else:
                 entry.pop('attempts', None)
                 entry.pop('next_try', None)
-                if streamed and videos:
-                    # A video made and checked: videos work again.
-                    self.log.info('Hourly videos are being made again')
-                    videos.clear()
+                # A video made and checked: that camera's videos work again.
+                # Another camera's trouble is its own, and an hour given up on
+                # is named until its segments are past the retention, which
+                # prune_video_trouble sees to.
+                mended = [
+                    k for k, why in videos.items()
+                    if k.rsplit(' ', 1)[0] == camera and why != GAVE_UP
+                ]
+                if streamed and mended:
+                    self.log.info(f'Hourly videos of {camera} are being made again')
+                    for k in mended:
+                        del videos[k]
             self.save()
             self.beat()
             if streamed:
@@ -1410,11 +1570,14 @@ class Backup:
                 # are copied again before the next one, so a catch-up after
                 # downtime does not hold the near-real-time copies back.
                 fresh = clock() if clock else now
+                self.state['watched_until'] = max(now, fresh).isoformat()
                 fresh_hour = floor_hour(fresh)
                 self.copy_hours(
                     max(first, fresh_hour - HOUR), fresh_hour, fresh, copy_failed, failed
                 )
                 self.save()
+
+        self.prune_video_trouble(now)
 
         # Step 3: once a day, what is past the retention.
         try:
@@ -1439,6 +1602,28 @@ class Backup:
             and e['status'] not in ('pending', 'uploaded')
         ]:
             del hours_state[key]
+
+    def prune_video_trouble(self, now):
+        """Forgets the hours the video notification no longer needs to name.
+
+        An hour that failed in a way nobody expected is named while it is still
+        being tried. One given up on is named until the retention deletes its
+        segments. Either goes with its camera, when that is no longer backed up.
+        """
+        videos = self.state.get('video_trouble') or {}
+        hours_state = self.state['hours']
+        cutoff = floor_hour(now) - dt.timedelta(days=self.settings.retention_days)
+        for key, why in list(videos.items()):
+            camera, text = key.rsplit(' ', 1)
+            if not self.selected(camera):
+                gone = True
+            elif why == GAVE_UP:
+                gone = parse_hour(text) + HOUR <= cutoff
+            else:
+                entry = hours_state.get(key)
+                gone = not entry or entry['status'] not in ('pending', 'uploaded')
+            if gone:
+                del videos[key]
 
     # -- step 4: status ----------------------------------------------------------
 
@@ -1501,7 +1686,9 @@ class Backup:
             self._dismiss(
                 VIDEO_NOTIFICATION_ID,
                 'videos_notified',
-                'Hourly videos work again; dismissed their notification',
+                'Hourly videos work again; dismissed their notification'
+                if self.settings.consolidate
+                else 'consolidate_hourly is off; dismissed the notification about hourly videos',
             )
 
         synced_at = state.get('synced_at')

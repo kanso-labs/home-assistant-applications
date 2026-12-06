@@ -26,11 +26,21 @@ notification appear in Home Assistant.
 1. Make an `rclone.conf`, as described below, on a computer with a web browser.
 2. Add this repository to your Home Assistant instance.
 3. Install the "Frigate Backup" application.
-4. Copy `rclone.conf` into this application's configuration folder. That is
-   `addon_configs/2dd33fbd_frigate-backup` on Home Assistant's file shares, with
-   the Samba or the Studio Code Server application, or
-   `/addon_configs/2dd33fbd_frigate-backup` from the SSH application. Its name
-   there carries the same prefix as its **Hostname** on the **Info** tab.
+4. Copy `rclone.conf` into this application's configuration folder,
+   `2dd33fbd_frigate-backup`. Its name carries the same prefix as the
+   application's **Hostname** on the **Info** tab. Where that folder is depends
+   on the application you reach it from:
+   - **Terminal & SSH**, the official application:
+     `/app_configs/2dd33fbd_frigate-backup`.
+   - **Samba share**: the `app_configs` share, which is on unless it was removed
+     from the shares the Samba application offers.
+   - **Advanced SSH & Web Terminal**, the community application:
+     `/addon_configs/2dd33fbd_frigate-backup`.
+   - **Studio Code Server**: drag `rclone.conf` onto
+     `addon_configs/2dd33fbd_frigate-backup` in its Explorer, or select
+     **Upload...** from that folder's menu. Do not open the file there, since
+     the editor shows the token. Copy and Paste in the Explorer fail when Home
+     Assistant is reached over plain `http`.
 5. If the remote in `rclone.conf` is not called `gdrive`, set **Remote** on the
    **Configuration** tab to its name.
 6. Start it, and check the log. Within a few minutes it says it copied the first
@@ -252,7 +262,18 @@ says how many files it left for the next runs. A run in step with the clock
 deletes one day, so the limit only matters after an outage, after lowering
 `retention_days`, or after a clock that jumped forward, and then the backlog
 clears at 7 days a day, while a mistake costs at most a week a day. A run that
-fails is tried again an hour later, not every cycle.
+fails is tried again an hour later, not every cycle, and never reaches past the
+days its first attempt that day chose.
+
+A file the remote will not delete, such as one in a shared folder that belongs
+to someone else, never holds the rest back for long. It is taken as one after
+three runs that failed to delete it, an hour apart, whether or not other files
+went beside it, since a delete can also fail part way for a passing reason. It
+is then left out of the runs after it, which go on to the next days, and tried
+again a week later. Each time it fails the sensor's `last_error` names it, and
+the log says how many such files each run leaves out. Once 100 files are left
+out, which most likely means the remote refuses every delete, each run says so
+in `last_error` too.
 
 That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
@@ -316,17 +337,23 @@ well as its configuration. A camera counts when it is on, its recording is on,
 and `record.continuous.days` is above 0. A camera whose recording is off, or
 that keeps only what has motion, alerts or detections in it, can rightly write
 nothing for hours, so it raises nothing. When Frigate stops answering, the
-cameras it last reported are still watched. `newest_segment` shows, for every
-camera, when it last wrote a segment, for an automation of your own on the
-others.
+cameras it last reported are still watched. Only time the application was
+running to watch counts, so after the host was off for a while, the time it was
+off raises nothing. `newest_segment` shows, for every camera Frigate has, when
+it last wrote a segment, for an automation of your own on the others.
 
 An hourly video that fails, and is retried, shows in `last_error` alone, since
 its segments are safe in the remote. When an hour is given up on a day after it
 ended, or a video fails in a way the application does not recognize, which the
 log then shows with a traceback, it raises a second notification, **Frigate
 Backup is not making hourly videos**. It names the hours, says their 10-second
-segments are safe in the remote, comes back every cycle like the first, and is
-dismissed once a video is made again.
+segments are safe in the remote, and comes back every cycle like the first. An
+hour that failed in a way the application does not recognize stops being named
+once a video of that camera is made again, or once the hour is no longer being
+tried. An hour given up on stops being named about when its segments are past
+the retention. A camera stops being named when it is no longer backed up. The
+notification is dismissed when no hour is left to name, or once
+`consolidate_hourly` is turned off.
 
 ## Storage
 
