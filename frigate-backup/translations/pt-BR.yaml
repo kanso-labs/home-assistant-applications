@@ -28,10 +28,12 @@ configuration:
   remote:
     description: >-
       O remoto do rclone e a pasta para onde copiar, como gdrive:Frigate. O nome
-      do remoto é o nome da seção no rclone.conf.
+      do remoto é o nome da seção no rclone.conf. Precisa de uma pasta: a raiz
+      de um remoto, como gdrive:, é recusada.
     name: Remoto
   retention_days:
     description: >-
-      Quantos dias de gravações o remoto guarda. As mais antigas vão para a
-      lixeira do remoto uma vez por dia.
+      Quantos dias de gravações o remoto guarda, contados a partir da hora mais
+      recente que ele tem. As mais antigas vão para a lixeira do remoto uma vez
+      por dia.
     name: Dias a guardar

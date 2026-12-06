@@ -19,9 +19,11 @@ import json
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zoneinfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -135,7 +137,19 @@ class FrigateHandler(Quiet):
             seconds, size = frigate.clip_for(camera, start)
             if frigate.mode == 'short':
                 seconds = max(1, seconds // 10)
-            return self.reply(200, fragmented_mp4(seconds, size), 'video/mp4')
+            data = fragmented_mp4(seconds, size)
+            if camera in frigate.cut:
+                # Frigate streams the clip in chunks, and dies part way
+                # through one: the client sees an IncompleteRead.
+                self.send_response(200)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Transfer-Encoding', 'chunked')
+                self.end_headers()
+                self.wfile.write(f'{len(data):x}\r\n'.encode() + data[: len(data) // 2])
+                self.wfile.flush()
+                self.close_connection = True
+                return None
+            return self.reply(200, data, 'video/mp4')
         self.reply(404, b'{}')
 
 
@@ -144,6 +158,7 @@ class FakeFrigate(Server):
         self.recordings = recordings
         self.cameras = cameras
         self.mode = 'ok'
+        self.cut = set()
         self.requests = []
         super().__init__(FrigateHandler)
 
@@ -260,6 +275,16 @@ class BackupTest(unittest.TestCase):
 
     def remote(self, *parts):
         return os.path.join(self.remote_root, 'Frigate', *parts)
+
+    def place(self, *parts, when=None, body=b'video'):
+        """Puts a file in the remote, as if uploaded at `when`."""
+        path = self.remote(*parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as file:
+            file.write(body)
+        if when is not None:
+            os.utime(path, (when.timestamp(), when.timestamp()))
+        return path
 
     def remote_segments(self, hour, camera='front_door'):
         folder = self.remote('segments', f'{hour:%Y-%m-%d}', f'{hour:%H}', camera)
@@ -495,11 +520,13 @@ class Status(BackupTest):
         self.assertEqual(sensor['attributes']['lag_minutes'], 40)
         self.assertEqual(sensor['attributes']['failing_since'], '2026-12-06T13:11:00+00:00')
 
-        # Still failing: told once only.
+        # Still failing: raised again every cycle, under the same id, so it
+        # comes back after Home Assistant restarts and forgets it.
         self.backup().run_cycle(at('2026-12-06T13:50:00'))
-        self.assertEqual(
-            len(self.supervisor.posts('/core/api/services/persistent_notification/create')), 1
-        )
+        created = self.supervisor.posts('/core/api/services/persistent_notification/create')
+        self.assertEqual(len(created), 2)
+        self.assertEqual({c['notification_id'] for c in created}, {fb.NOTIFICATION_ID})
+        self.assertEqual(self.output.getvalue().count('Told Home Assistant the backup is failing'), 1)
 
         # Back: the notification is dismissed and the lag drops.
         self.options['remote'] = f'test:{self.remote_root}/Frigate'
@@ -548,14 +575,114 @@ class Retention(BackupTest):
 
     def test_it_honours_retention_days(self):
         now = at('2026-12-06T13:00:00')
-        path = self.remote('front_door', '2026-11-26', '09h.mp4')
-        os.makedirs(os.path.dirname(path))
-        with open(path, 'wb') as file:
-            file.write(b'video')
-        stamp = (now - dt.timedelta(days=10)).timestamp()
-        os.utime(path, (stamp, stamp))
+        path = self.place('front_door', '2026-11-26', '09h.mp4')
+        newest = self.place('front_door', '2026-12-06', '09h.mp4')
         self.backup(retention_days=7).run_cycle(now)
         self.assertFalse(os.path.exists(path))
+        self.assertTrue(os.path.exists(newest))
+
+    def test_files_outside_the_layout_are_left_alone(self):
+        now = at('2026-12-06T13:00:00')
+        old = now - dt.timedelta(days=400)
+        self.place('front_door', '2026-12-05', '09h.mp4', when=old)
+        doomed = [
+            self.place('front_door', '2026-09-01', '09h.mp4', when=old),
+            self.place('front_door', '2026-09-01', '10h.mp4.partial', when=old),
+            self.place('segments', '2026-09-01', '12', 'front_door', '00.00.mp4', when=old),
+            self.place('segments', '2026-09-02', '03', 'garage', '00.10.mp4', when=old),
+        ]
+        kept = [
+            self.place('notes.txt', when=old),
+            self.place('Photos', 'old.mp4', when=old),
+            self.place('Photos', '2026-09-01', 'holiday.jpg', when=old),
+            self.place('front_door', '2026-09-01', 'notes.txt', when=old),
+            self.place('front_door', 'clip.mp4', when=old),
+            self.place('segments', '2026-09-01', 'readme.txt', when=old),
+            self.place('segments', '2026-09-01', '13', 'front_door', 'thumb.jpg', when=old),
+            self.place('front_door', '2026-09-01', 'nine.mp4', when=old),
+        ]
+        os.makedirs(self.remote('Empty'))
+
+        self.assertEqual(self.backup().run_cycle(now), [])
+        for path in doomed:
+            self.assertFalse(os.path.exists(path), path)
+        for path in kept:
+            self.assertTrue(os.path.exists(path), path)
+        self.assertTrue(os.path.isdir(self.remote('Empty')))
+        # The folders it emptied go, inside its own trees only.
+        self.assertFalse(os.path.exists(self.remote('segments', '2026-09-01', '12')))
+        self.assertFalse(os.path.exists(self.remote('segments', '2026-09-02')))
+        self.assertTrue(os.path.isdir(self.remote('segments', '2026-09-01', '13')))
+        self.assertIn('Retention deleted 4 file(s)', self.output.getvalue())
+
+    def test_a_clock_jumping_forward_deletes_nothing_more(self):
+        # Uploaded long ago by their mtimes, which no longer count.
+        old = at('2025-01-01T00:00:00')
+        recent = self.place('front_door', '2026-12-01', '09h.mp4', when=old)
+        earlier = self.place('front_door', '2026-11-20', '09h.mp4', when=old)
+        segments = self.place('segments', '2026-11-20', '12', 'front_door', '00.00.mp4', when=old)
+
+        # A year ahead: counted from the newest hour in the remote, nothing
+        # is past 30 days.
+        self.assertEqual(self.backup().run_cycle(at('2027-12-06T13:00:00')), [])
+        for path in (recent, earlier, segments):
+            self.assertTrue(os.path.exists(path), path)
+        self.assertIn('Retention deleted 0 file(s)', self.output.getvalue())
+
+        # A lower retention_days still counts from there.
+        self.backup(retention_days=7).run_cycle(at('2027-12-07T13:00:00'))
+        self.assertTrue(os.path.exists(recent))
+        self.assertFalse(os.path.exists(earlier))
+        self.assertFalse(os.path.exists(segments))
+
+    def test_the_cutoff_is_right_outside_utc(self):
+        # Home Assistant is in São Paulo, UTC-3. The newest video, 10h on 6
+        # December, is 13:00 UTC, so a day's retention keeps the hours that
+        # end after 13:00 UTC on 5 December: 10h there and later.
+        now = at('2026-12-06T15:00:00')
+        self.place('front_door', '2026-12-06', '10h.mp4', when=now)
+        nine = self.place('front_door', '2026-12-05', '09h.mp4', when=now)
+        ten = self.place('front_door', '2026-12-05', '10h.mp4', when=now)
+        eleven = self.place('front_door', '2026-12-05', '11h.mp4', when=now)
+        # The segments' folders are in UTC.
+        twelve_utc = self.place('segments', '2026-12-05', '12', 'garage', '00.00.mp4', when=now)
+        thirteen_utc = self.place('segments', '2026-12-05', '13', 'garage', '00.00.mp4', when=now)
+
+        self.backup(retention_days=1).run_cycle(now)
+        self.assertFalse(os.path.exists(nine))
+        self.assertFalse(os.path.exists(twelve_utc))
+        for path in (ten, eleven, thirteen_utc):
+            self.assertTrue(os.path.exists(path), path)
+
+    def test_layout_hours(self):
+        sao_paulo = zoneinfo.ZoneInfo(ZONE)
+        new_york = zoneinfo.ZoneInfo('America/New_York')
+        self.assertEqual(
+            fb.layout_hour('front_door/2026-12-06/10h.mp4', sao_paulo),
+            ('front_door', at('2026-12-06T13:00:00')),
+        )
+        self.assertEqual(
+            fb.layout_hour('front_door/2026-11-01/01h-2.mp4', new_york),
+            ('front_door', at('2026-11-01T06:00:00')),
+        )
+        self.assertEqual(
+            fb.layout_hour('front_door/2026-12-06/10h-2026-12-06T14Z.mp4', sao_paulo),
+            ('front_door', at('2026-12-06T14:00:00')),
+        )
+        self.assertEqual(
+            fb.layout_hour('segments/2026-12-06/14/garage/05.10.mp4', sao_paulo),
+            ('garage', at('2026-12-06T14:00:00')),
+        )
+        for path in (
+            'notes.txt',
+            'front_door/2026-12-06/notes.txt',
+            'front_door/2026-13-06/10h.mp4',
+            'front_door/2026-12-06/25h.mp4',
+            'segments/2026-12-06/10h.mp4',
+            'segments/2026-12-06/14/garage/thumb.jpg',
+            'a/front_door/2026-12-06/10h.mp4',
+        ):
+            self.assertIsNone(fb.layout_hour(path, sao_paulo), path)
 
 
 class Secrets(BackupTest):
@@ -610,6 +737,241 @@ class Secrets(BackupTest):
             for secret in SECRETS + ['ya29.NEVERSEENBEFORE_xyz', '1//0gNEVERSEENBEFORE123']:
                 self.assertNotIn(secret, cleaned)
         self.assertEqual(redact('Copied 3 segment(s)'), 'Copied 3 segment(s)')
+
+
+class RootRemote(BackupTest):
+    def test_a_remote_root_is_refused(self):
+        for remote in ('gdrive:', 'gdrive:/', 'gdrive://', 'gdrive: ', 'gdrive', ':Frigate'):
+            with self.assertRaises(ValueError, msg=remote):
+                fb.Settings({**self.options, 'remote': remote}, self.environ)
+        for remote in ('gdrive:Frigate', 'gdrive:/backup/Frigate', 's3:bucket/frigate'):
+            self.assertEqual(fb.Settings({**self.options, 'remote': remote}, self.environ).remote, remote)
+
+    def test_it_will_not_start_on_one(self):
+        options = os.path.join(self.root, 'options.json')
+        with open(options, 'w', encoding='utf-8') as file:
+            json.dump({**self.options, 'remote': 'gdrive:/'}, file)
+        result = subprocess.run(
+            [sys.executable, fb.__file__],
+            env={**os.environ, **self.environ, 'FRIGATE_BACKUP_OPTIONS': options},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('FATAL: The remote gdrive:/ is the root of gdrive remote', result.stdout)
+
+
+class Interrupted(BackupTest):
+    cameras = ['front_door', 'garage']
+
+    def test_a_stream_cut_mid_transfer_fails_that_hour_and_the_cycle_goes_on(self):
+        thirteen = at('2026-12-06T13:00:00')
+        for camera in self.cameras:
+            for i in range(30):
+                self.segment(thirteen + dt.timedelta(seconds=10 * i), camera, size=100_000)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+
+        self.frigate.cut = {'front_door'}
+        errors = self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('front_door 2026-12-06T13', errors[0])
+        self.assertIn('IncompleteRead', errors[0])
+        # Nothing of the cut clip is left, under either name, and the hour
+        # keeps its segments.
+        folder = os.path.dirname(self.video(thirteen, 'front_door'))
+        self.assertEqual(os.listdir(folder) if os.path.isdir(folder) else [], [])
+        self.assertEqual(len(self.remote_segments(thirteen, 'front_door')), 30)
+        self.assertEqual(self.state()['hours']['front_door 2026-12-06T13']['status'], 'pending')
+        # The other camera's hour was done in the same cycle, and the cycle
+        # reported.
+        self.assertTrue(os.path.exists(self.video(thirteen, 'garage')))
+        self.assertEqual(self.remote_segments(thirteen, 'garage'), [])
+        self.assertIn('IncompleteRead', self.sensor()['attributes']['last_error'])
+
+        self.frigate.cut = set()
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:12:00')), [])
+        self.assertTrue(os.path.exists(self.video(thirteen, 'front_door')))
+        self.assertEqual(self.remote_segments(thirteen, 'front_door'), [])
+
+    def test_an_unexpected_error_fails_that_hour_only(self):
+        thirteen = at('2026-12-06T13:00:00')
+        for camera in self.cameras:
+            self.minutes(thirteen, 6, camera)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        backup = self.backup()
+        real = backup.stream_clip
+
+        def stream_clip(hour, camera, destination):
+            if camera == 'front_door':
+                raise KeyError('something nobody expected')
+            return real(hour, camera, destination)
+
+        backup.stream_clip = stream_clip
+        errors = backup.run_cycle(at('2026-12-06T14:10:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('KeyError', errors[0])
+        self.assertTrue(os.path.exists(self.video(thirteen, 'garage')))
+        self.assertIn('KeyError', self.sensor()['attributes']['last_error'])
+
+
+class Backoff(BackupTest):
+    def test_a_failing_video_backs_off_and_raises_no_notification(self):
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 6)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.frigate.mode = 'fail'
+
+        # Tried at 14:10, then 2, 4, 8 and 16 minutes later, never between.
+        tried = []
+        minute = at('2026-12-06T14:10:00')
+        while minute <= at('2026-12-06T14:50:00'):
+            before = len(self.frigate.requests)
+            self.backup().run_cycle(minute)
+            if len(self.frigate.requests) > before:
+                tried.append(f'{minute:%H:%M}')
+            minute += dt.timedelta(minutes=1)
+        self.assertEqual(tried, ['14:10', '14:12', '14:16', '14:24', '14:40'])
+        entry = self.state()['hours']['front_door 2026-12-06T13']
+        self.assertEqual(entry['attempts'], 5)
+        self.assertEqual(entry['next_try'], '2026-12-06T15:12:00+00:00')
+
+        # Never more than an hour apart.
+        backup = self.backup()
+        backup.state['hours']['front_door 2026-12-06T13'].update(
+            attempts=9, next_try='2026-12-06T15:12:00+00:00'
+        )
+        backup.run_cycle(at('2026-12-06T15:12:00'))
+        self.assertEqual(
+            self.state()['hours']['front_door 2026-12-06T13']['next_try'],
+            '2026-12-06T16:12:00+00:00',
+        )
+
+        # The segments are safe in the remote all along, so the backup is not
+        # failing: the error shows, the notification does not.
+        sensor = self.sensor()
+        self.assertIn('Frigate answered 500', sensor['attributes']['last_error'])
+        self.assertIsNone(sensor['attributes']['failing_since'])
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/create'), []
+        )
+        self.assertEqual(len(self.remote_segments(thirteen)), 6)
+
+        # Once it works, the count starts over.
+        self.frigate.mode = 'ok'
+        self.backup().run_cycle(at('2026-12-06T16:12:00'))
+        self.assertTrue(os.path.exists(self.video(thirteen)))
+
+
+class Outage(BackupTest):
+    def test_without_consolidation_an_hour_that_never_copied_is_not_lost(self):
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 4)
+        self.options['remote'] = 'missing:Frigate'
+        for when in ('13:20', '14:20', '15:20'):
+            errors = self.backup(consolidate_hourly=False).run_cycle(at(f'2026-12-06T{when}:00'))
+            self.assertTrue(errors, when)
+        self.assertEqual(self.state()['cursor'], '2026-12-06T13')
+
+        self.options['remote'] = f'test:{self.remote_root}/Frigate'
+        self.assertEqual(self.backup(consolidate_hourly=False).run_cycle(at('2026-12-06T15:40:00')), [])
+        self.assertEqual(len(self.remote_segments(thirteen)), 4)
+        self.assertEqual(self.frigate.requests, [])
+
+
+class Videos(BackupTest):
+    def test_a_refused_video_leaves_nothing_under_any_name(self):
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 30)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.frigate.mode = 'short'
+        self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        folder = os.path.dirname(self.video(thirteen))
+        self.assertEqual(os.listdir(folder) if os.path.isdir(folder) else [], [])
+
+    def test_a_video_never_replaces_another_hours(self):
+        thirteen = at('2026-12-06T13:00:00')
+        # Already there under the name 13:00 UTC takes in São Paulo, as if
+        # left by an hour named before the time zone changed.
+        theirs = self.place('front_door', '2026-12-06', '10h.mp4', body=b'another hour')
+        self.minutes(thirteen, 6)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+
+        with open(theirs, 'rb') as file:
+            self.assertEqual(file.read(), b'another hour')
+        ours = self.remote('front_door', '2026-12-06', '10h-2026-12-06T13Z.mp4')
+        self.assertGreater(os.path.getsize(ours), 6 * SEGMENT_SIZE * 0.9)
+        self.assertEqual(self.remote_segments(thirteen), [])
+
+    def test_the_open_hours_are_copied_between_videos(self):
+        self.minutes(at('2026-12-06T13:00:00'), 6)
+        self.backup().run_cycle(at('2026-12-06T13:20:00'))
+        for hour in ('14', '15', '16'):
+            self.minutes(at(f'2026-12-06T{hour}:00:00'), 3)
+
+        backup = self.backup()
+        steps = []
+        copy, stream = backup.copy_segments, backup.stream_clip
+
+        def copy_segments(hour, camera, now):
+            steps.append(f'copy {hour:%H}')
+            return copy(hour, camera, now)
+
+        def stream_clip(hour, camera, destination):
+            steps.append(f'clip {hour:%H}')
+            return stream(hour, camera, destination)
+
+        backup.copy_segments, backup.stream_clip = copy_segments, stream_clip
+        self.assertEqual(backup.run_cycle(at('2026-12-06T16:15:00')), [])
+        clips = [i for i, step in enumerate(steps) if step.startswith('clip')]
+        self.assertEqual(len(clips), 3)
+        for this, following in zip(clips, clips[1:]):
+            self.assertIn('copy 16', steps[this:following], steps)
+
+
+class Stop(BackupTest):
+    def test_a_stop_ends_the_cycle_between_hours(self):
+        self.minutes(at('2026-12-06T13:00:00'), 6)
+        self.backup().run_cycle(at('2026-12-06T13:20:00'))
+        for hour in ('14', '15'):
+            self.minutes(at(f'2026-12-06T{hour}:00:00'), 3)
+
+        backup = self.backup()
+        stream = backup.stream_clip
+
+        def stream_clip(hour, camera, destination):
+            result = stream(hour, camera, destination)
+            backup.stop()  # SIGTERM, as the first video finishes
+            return result
+
+        backup.stream_clip = stream_clip
+        backup.run_cycle(at('2026-12-06T16:15:00'))
+        self.assertEqual(len(self.frigate.requests), 1)
+        self.assertIn('Stopping part way through the cycle', self.output.getvalue())
+
+        # The next start picks up from there, and does every hour once.
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T16:20:00')), [])
+        for hour in ('13', '14', '15'):
+            self.assertTrue(os.path.exists(self.video(at(f'2026-12-06T{hour}:00:00'))), hour)
+
+    def test_a_stop_ends_the_rclone_running(self):
+        slow = os.path.join(self.root, 'rclone')
+        with open(slow, 'w', encoding='utf-8') as file:
+            file.write('#!/bin/sh\nexec sleep 60\n')
+        os.chmod(slow, 0o755)
+        self.environ['FRIGATE_BACKUP_RCLONE'] = slow
+        self.minutes(at('2026-12-06T13:00:00'), 3)
+        backup = self.backup()
+        cycle = threading.Thread(target=backup.run_cycle, args=(at('2026-12-06T13:05:00'),))
+        started = time.monotonic()
+        cycle.start()
+        while backup.child is None and time.monotonic() - started < 10:
+            time.sleep(0.05)
+        backup.stop()
+        cycle.join(15)
+        self.assertFalse(cycle.is_alive())
+        self.assertLess(time.monotonic() - started, 15)
 
 
 class Pieces(unittest.TestCase):

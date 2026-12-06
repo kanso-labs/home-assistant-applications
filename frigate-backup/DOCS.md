@@ -8,10 +8,12 @@ is only minutes behind it.
 Frigate records in 10-second segments, and a remote full of them is hard to
 watch. So once an hour is over, the application asks Frigate for that whole hour
 as one video, uploads it, checks it, and only then deletes the hour's segments
-from the remote. Once a day, it deletes what is older than the days you keep.
+from the remote. Once a day, it deletes the videos and segments older than the
+days you keep, and nothing else in the remote.
 
 It has no web interface. It reports to Home Assistant through a sensor, and
-raises a notification when the backup has been failing for half an hour.
+raises a notification when recordings have not reached the remote for half an
+hour.
 
 **This application is new and has not yet run on a real Home Assistant.** What
 it still has to show there is that it reaches Frigate's API at
@@ -37,10 +39,12 @@ notification appear in Home Assistant.
 ### Making `rclone.conf` for Google Drive
 
 rclone reaches Google Drive through an OAuth client, and the client should be
-your own: rclone's shared one is being retired during 2026. Making one takes a
-few minutes in the Google Cloud console, and rclone's own page,
+your own. rclone's own page,
 [Making your own client_id](https://rclone.org/drive/#making-your-own-client-id),
-walks through it. In short:
+says its shared client "is being retired and will stop working during 2026", and
+that a client of your own also escapes the rate limit every user of the shared
+one shares. Making one takes a few minutes in the Google Cloud console, and that
+page walks through it. In short:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a
    project and enable the **Google Drive API** in it.
@@ -81,6 +85,11 @@ scope = drive.file
 token = {"access_token":"…","refresh_token":"…",…}
 ```
 
+Under `drive.file`, rclone cannot see a file or folder it did not create,
+[as rclone says](https://rclone.org/drive/). So do not make the `Frigate` folder
+in Drive by hand: the application would not see it, and would create a second
+folder with the same name beside it. Let the first upload make it.
+
 Any other rclone remote works the same way: make it with `rclone config`, copy
 the file, and name it in **Remote**. Only Google Drive has been tried.
 
@@ -106,6 +115,10 @@ The rclone remote and the folder in it to back up to, written as rclone writes
 them: the remote's name from `rclone.conf`, a colon, and a path. The default,
 `gdrive:Frigate`, is a folder called Frigate at the top of the Drive the remote
 signs in to, created on the first upload.
+
+It has to be a folder. The root of a remote, such as `gdrive:` or `gdrive:/`, is
+refused on the Configuration tab, and the application will not start with one.
+Give the application a folder of its own, and keep nothing else in it.
 
 ### Option: `frigate_url`
 
@@ -136,8 +149,9 @@ segments stay as they are, until the retention deletes them.
 ### Option: `retention_days`
 
 How many days of recordings the remote keeps, from 1 to 3650. The default is 30.
-Once a day, what is older goes to the remote's trash, and folders left empty are
-removed.
+Once a day, the videos and segments older than that go to the remote's trash.
+The days are counted back from the newest hour in the remote; see
+[Retention](#retention).
 
 ### Option: `log_level`
 
@@ -186,9 +200,22 @@ remote, never the whole tree. Ten minutes after an hour ends, it:
 4. only then deletes the hour's segments from the remote, permanently, skipping
    Google Drive's trash, since the video holds the same footage.
 
+The video is uploaded as `11h.mp4.partial`, and moved to `11h.mp4` only once it
+has passed every check, so a file without `.partial` is always a whole hour. A
+video that fails a check, or whose stream from Frigate breaks off, is deleted
+again. A name already taken by a file another hour left, as can happen after
+Home Assistant's time zone changes, is never overwritten: the hour is named
+after its UTC hour instead, such as `11h-2026-12-06T14Z.mp4`.
+
 When Frigate cannot make the clip, or the video fails a check, the segments stay
-and the hour is tried again on the next cycle. An hour that still has no video a
-day after it ended keeps its segments for good, and the log says so.
+and the hour is tried again: after 2 minutes, then 4, 8 and so on, but at least
+once an hour, so a stuck hour is not downloaded and uploaded again every cycle.
+An hour that still has no video a day after it ended keeps its segments, and the
+log says so; they stay until the retention deletes them.
+
+A catch-up after downtime can mean many videos in one cycle. The segments of the
+hours still being recorded are copied again after each one, so the remote stays
+minutes behind while the videos are made.
 
 What has been done is kept in `/data/state.json`. After a restart, the
 application picks up from the oldest hour it still owes, so an hour is neither
@@ -197,25 +224,61 @@ into its video, without its segments being uploaded first.
 
 ### Retention
 
-Once a day, the application deletes from the remote every file older than
-`retention_days`, by the time it was uploaded, and then the folders left empty.
-That is the only time it lists the whole remote. These deletions go through
-Google Drive's trash, so a mistake can be undone for as long as Drive keeps the
-trash, which is 30 days.
+Once a day, the application deletes from the remote the files of its own layout
+that are older than `retention_days`, and nothing else:
+
+- the hourly videos, `<camera>/<date>/<HH>h….mp4`;
+- the segments, `segments/<date>/<HH>/<camera>/<MM.SS>.mp4`.
+
+A file of any other name, or in any other folder, is left alone, and so is every
+folder outside those date folders. Inside them, folders left empty are removed.
+
+A file's age is the hour its folder and name give, not when it was uploaded, and
+the days are counted back from the newest hour in the remote, or from now if
+that is earlier. So a clock that jumps forward deletes nothing more, and after a
+long outage the remote still holds the last `retention_days` of footage there
+is. The segments of an hour that never got its video are deleted with the rest
+of their day.
+
+That is the only time the application lists the whole remote. These deletions go
+through Google Drive's trash, so a mistake can be undone for as long as Drive
+keeps the trash, which is 30 days.
+
+## Getting footage back
+
+Everything in the remote plays on its own, as ordinary MP4 files: the hourly
+videos, and the 10-second segments of the hours that have none yet.
+
+- **In a browser:** open Google Drive, go to the `Frigate` folder, then the
+  camera and the date, and download the hour, or play it in Drive's own viewer.
+  The hours are in Home Assistant's time zone. The most recent footage is under
+  `segments/`, by UTC date and hour.
+- **With rclone,** on any computer with the same `rclone.conf`:
+
+  ```sh
+  rclone copy gdrive:Frigate/front_door/2026-12-06 ./front_door-2026-12-06
+  rclone copy gdrive:Frigate/segments/2026-12-06/14/front_door ./segments-14
+  ```
+
+  The first copies a day of hourly videos, the second an hour of segments.
+  `rclone ls gdrive:Frigate` lists what there is.
+
+Footage deleted by the retention is in Drive's trash for 30 days, where Drive's
+web interface can restore it.
 
 ## Status in Home Assistant
 
 The application keeps a sensor up to date after every cycle:
 `sensor.frigate_backup`.
 
-| Field                         | What it says                                                  |
-| ----------------------------- | ------------------------------------------------------------- |
-| State                         | When something was last uploaded, segment or hourly video     |
-| `lag_minutes`                 | How long since every finished segment was last in the remote  |
-| `last_error`, `last_error_at` | The last thing that failed, and when; kept after recovery     |
-| `failing_since`               | When the current run of failures began, or empty when healthy |
-| `last_upload_file`            | The last file uploaded                                        |
-| `open_hours`                  | Hours copied but not yet turned into a video                  |
+| Field                         | What it says                                                     |
+| ----------------------------- | ---------------------------------------------------------------- |
+| State                         | When something was last uploaded, segment or hourly video        |
+| `lag_minutes`                 | How long since every finished segment was last in the remote     |
+| `last_error`, `last_error_at` | The last thing that failed, and when; kept after recovery        |
+| `failing_since`               | When copies to the remote began failing, or empty when they work |
+| `last_upload_file`            | The last file uploaded                                           |
+| `open_hours`                  | Hours copied but not yet turned into a video                     |
 
 `lag_minutes` stays at 0 while every cycle copies what it finds, and grows by
 the minute while they fail, so it is what to build an automation on. The sensor
@@ -223,9 +286,13 @@ is written through Home Assistant's API rather than defined by an integration,
 so it has no unique ID and cannot be edited in the UI, and it is gone after Home
 Assistant restarts until the next cycle writes it again, a few minutes later.
 
-When every cycle has failed for more than 30 minutes, the application raises a
-persistent notification, **Frigate Backup is failing**, with the last error. It
-dismisses it once a cycle succeeds again.
+When recordings have not reached the remote for more than 30 minutes, because
+every copy of segments has failed, the application raises a persistent
+notification, **Frigate Backup is failing**, with the last error. It raises it
+again every cycle while that lasts, so it comes back after Home Assistant
+restarts, and dismisses it once a copy succeeds again. An hourly video that
+keeps failing while its segments are safe in the remote shows in `last_error`,
+but raises no notification.
 
 ## Storage
 

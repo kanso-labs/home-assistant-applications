@@ -5,12 +5,15 @@ Every cycle, a few minutes apart, this:
 1. copies the new segments of the hours still open to `<remote>/segments/`,
    listing only the remote folders of those hours;
 2. turns each finished hour into one video, fetched from Frigate's own clip
-   endpoint and streamed to `<remote>/<camera>/<date>/<HH>h.mp4`, checks it,
-   and only then deletes that hour's segments from the remote;
-3. once a day, deletes what is older than the retention through the remote's
-   trash;
+   endpoint and streamed to a temporary name beside
+   `<remote>/<camera>/<date>/<HH>h.mp4`, checks it, moves it into place, and
+   only then deletes that hour's segments from the remote, copying the open
+   hours' new segments again between one video and the next;
+3. once a day, deletes through the remote's trash the videos and segments of
+   its own layout that are past the retention, judged by the dates in their
+   names and counted back from the newest hour the remote holds;
 4. reports what it did to Home Assistant, as a sensor, and raises a persistent
-   notification when it has been failing for more than half an hour.
+   notification when footage has not reached the remote for half an hour.
 
 What it has done is kept in /data/state.json, so a restart neither does an hour
 twice nor skips one. Nothing it logs or reports carries a secret out of
@@ -20,6 +23,7 @@ rclone.conf: every message passes through the Redactor first.
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import json
 import os
 import re
@@ -47,8 +51,17 @@ SETTLE = dt.timedelta(minutes=10)
 # An hour whose video still cannot be made this long after it ended keeps its
 # segments for good, rather than being retried forever.
 GIVE_UP = dt.timedelta(hours=24)
-# How long the backup has to keep failing before Home Assistant is told.
+# A video that fails is tried again after 2 minutes, then 4, 8 and so on, but
+# never less often than hourly, so a stuck hour does not upload itself again
+# every cycle.
+RETRY_FIRST = dt.timedelta(minutes=2)
+RETRY_MAX = dt.timedelta(minutes=60)
+# How long footage has to keep failing to reach the remote before Home
+# Assistant is told.
 NOTIFY_AFTER = dt.timedelta(minutes=30)
+# The suffix of a video while it is uploaded and checked, before it is moved to
+# its own name.
+PARTIAL = '.partial'
 # The hourly video holds the same frames as the segments, remuxed rather than
 # re-encoded, so its size and duration come out close to theirs. These are the
 # least of each it has to show before the segments are deleted.
@@ -63,6 +76,10 @@ LOG_LEVELS = ['trace', 'debug', 'info', 'notice', 'warning', 'error', 'fatal']
 
 class BackupError(Exception):
     """A step failed in a way the next cycle may get past."""
+
+
+class Stopped(Exception):
+    """The application is being stopped, so the cycle ends where it is."""
 
 
 # --------------------------------------------------------------------------
@@ -421,6 +438,51 @@ def video_name(hour, zone):
     return f'{local:%Y-%m-%d}', name + '.mp4'
 
 
+DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
+SEGMENT_NAME = re.compile(r'\d{2}\.\d{2}\.mp4')
+# 10h.mp4, 18h30.mp4, 01h-2.mp4, 10h-2026-12-06T13Z.mp4, and any of them while
+# it is still being uploaded.
+VIDEO_NAME = re.compile(
+    r'(\d{2})h(\d{2})?(-2)?(?:-(\d{4}-\d{2}-\d{2}T\d{2})Z)?\.mp4(?:'
+    + re.escape(PARTIAL)
+    + ')?'
+)
+
+
+def layout_hour(path, zone):
+    """The camera and UTC hour of a file in the application's own layout.
+
+    Returns None for anything else, which retention then never touches:
+    `segments/<date>/<HH>/<camera>/<MM.SS>.mp4`, in UTC, and
+    `<camera>/<date>/<name>.mp4`, named in Home Assistant's zone.
+    """
+    parts = path.split('/')
+    try:
+        if len(parts) == 5 and parts[0] == 'segments':
+            _, date, hour, camera, name = parts
+            if not (DATE.fullmatch(date) and re.fullmatch(r'\d{2}', hour)):
+                return None
+            if not SEGMENT_NAME.fullmatch(name):
+                return None
+            return camera, dt.datetime.strptime(f'{date}T{hour}', '%Y-%m-%dT%H').replace(
+                tzinfo=UTC
+            )
+        if len(parts) == 3 and parts[0] != 'segments':
+            camera, date, name = parts
+            match = VIDEO_NAME.fullmatch(name)
+            if not (DATE.fullmatch(date) and match):
+                return None
+            if match[4]:
+                return camera, parse_hour(match[4])
+            local = dt.datetime.strptime(
+                f'{date}T{match[1]}{match[2] or "00"}', '%Y-%m-%dT%H%M'
+            ).replace(tzinfo=zone, fold=1 if match[3] else 0)
+            return camera, local.astimezone(UTC)
+    except ValueError:
+        return None
+    return None
+
+
 def segment_seconds(names):
     """Estimates how much footage segments named MM.SS.mp4 within an hour hold.
 
@@ -450,6 +512,13 @@ class Settings:
     def __init__(self, options, environ=None):
         environ = os.environ if environ is None else environ
         self.remote = str(options.get('remote') or 'gdrive:Frigate')
+        name, colon, path = self.remote.partition(':')
+        if not name or not colon or not path.strip().strip('/').strip():
+            raise ValueError(
+                f'The remote {self.remote} is the root of {name or "a"} remote. '
+                f'Frigate Backup needs a folder of its own there, such as '
+                f'{name or "gdrive"}:Frigate, and will not write to the root of one.'
+            )
         self.interval = max(1, int(options.get('interval_minutes', 2)))
         self.retention_days = max(1, int(options.get('retention_days', 30)))
         self.frigate_url = str(
@@ -487,6 +556,37 @@ class Backup:
         self.heartbeat = os.environ.get(
             'FRIGATE_BACKUP_HEARTBEAT', '/tmp/frigate-backup-heartbeat'
         )
+        self.stopping = False
+        self.child = None
+
+    def stop(self):
+        """Asks the cycle to end between two hours, and ends rclone's run.
+
+        Called from the signal handler, so it only sets a flag and signals the
+        child: whatever was interrupted is redone on the next start.
+        """
+        self.stopping = True
+        child = self.child
+        if child is not None and child.poll() is None:
+            child.terminate()
+
+    def _check_stop(self):
+        if self.stopping:
+            raise Stopped()
+
+    def _start(self, command, **kwargs):
+        process = subprocess.Popen(command, **kwargs)
+        self.child = process
+        # A stop that came between the Popen and the line above.
+        if self.stopping:
+            process.terminate()
+        return process
+
+    @staticmethod
+    def _kill(process):
+        if process.poll() is None:
+            process.kill()
+        process.wait()
 
     def beat(self):
         """Tells the health check the loop is still turning."""
@@ -529,18 +629,25 @@ class Backup:
             *args,
         ]
         self.log.log('trace', 'rclone ' + ' '.join(args))
-        result = subprocess.run(
+        self._check_stop()
+        process = self._start(
             command,
-            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            check=False,
         )
-        if result.returncode not in ok_codes:
+        try:
+            stdout, stderr = process.communicate()
+        finally:
+            self.child = None
+        if process.returncode not in ok_codes:
+            self._check_stop()
             raise BackupError(
-                f'rclone {args[0]} failed with code {result.returncode}: '
-                + self.redact(self._tail(result.stderr))
+                f'rclone {args[0]} failed with code {process.returncode}: '
+                + self.redact(self._tail(stderr))
             )
-        return result
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
     @staticmethod
     def _tail(text, lines=5):
@@ -711,6 +818,9 @@ class Backup:
 
         Returns the bytes sent and the duration read from them. Nothing touches
         the disk: the clip goes from Frigate to rclone through this process.
+        When the stream breaks off, rclone is killed before its input is
+        closed, so it never takes the end of what it has for the end of the
+        clip.
         """
         start = int(hour.timestamp())
         end = int((hour + HOUR).timestamp())
@@ -727,16 +837,19 @@ class Backup:
                 f'Frigate answered {error.code} for {camera} at {hour:%Y-%m-%d %H}:00 UTC: '
                 + self.redact(detail)
             )
-        except OSError as error:
-            raise BackupError(f'Could not reach Frigate at {url}: {error}')
+        except (OSError, http.client.HTTPException) as error:
+            raise BackupError(f'Could not reach Frigate at {url}: {error!r}')
         parser = Mp4Duration()
         sent = 0
         with response:
-            first = response.read(1 << 20)
+            try:
+                first = response.read(1 << 20)
+            except (OSError, http.client.HTTPException) as error:
+                raise BackupError(f'The clip of {camera} broke off at once: {error!r}')
             if not first:
                 raise BackupError(f'Frigate sent an empty clip for {camera}')
             with tempfile.TemporaryFile() as errors:
-                process = subprocess.Popen(
+                process = self._start(
                     [
                         self.settings.rclone,
                         '--config',
@@ -755,17 +868,28 @@ class Backup:
                         process.stdin.write(chunk)
                         sent += len(chunk)
                         chunk = response.read(1 << 20)
-                except (OSError, ValueError) as error:
-                    process.kill()
-                    process.wait()
-                    raise BackupError(f'The clip of {camera} broke off: {error}')
+                except Exception as error:  # noqa: BLE001 - IncompleteRead and the like
+                    # Killed first: closing its input would tell rclone the
+                    # clip had ended, and it would upload what it had.
+                    self._kill(process)
+                    self.child = None
+                    self._check_stop()
+                    raise BackupError(
+                        f'The clip of {camera} broke off after {sent} bytes: {error!r}'
+                    )
+                except BaseException:
+                    self._kill(process)
+                    self.child = None
+                    raise
                 finally:
                     try:
                         process.stdin.close()
                     except OSError:
                         pass
                 code = process.wait()
+                self.child = None
                 if code != 0:
+                    self._check_stop()
                     errors.seek(0)
                     output = errors.read().decode(errors='replace')
                     raise BackupError(
@@ -774,13 +898,32 @@ class Backup:
                     )
         return sent, parser.seconds()
 
+    def discard(self, path):
+        """Deletes a temporary upload, for good, and says so if it cannot."""
+        try:
+            self.rclone('deletefile', path, '--drive-use-trash=false', ok_codes=(0, 3, 4))
+        except BackupError as error:
+            self.log.warning(f'Could not delete {path}: {error}')
+
     def consolidate(self, hour, camera, entry, now):
+        """Takes one hour as far towards done as it goes.
+
+        Returns True when a clip was streamed, so the caller can copy the open
+        hours' new segments before the next one.
+        """
         key = f'{camera} {hour_id(hour)}'
         segments = self.segments_path(hour, camera)
+        streamed = False
+        if entry['status'] == 'pending' and entry.get('video'):
+            # Stopped after the move, before the state said so: the video was
+            # checked before it was moved, so finding it whole is enough.
+            folder, name = entry['video'].rsplit('/', 1)
+            if self.list_remote(folder).get(name) == entry.get('size'):
+                entry['status'] = 'uploaded'
         if entry['status'] == 'pending':
             zone = self.time_zone()
             if zone is None:
-                return
+                return streamed
             remote = self.list_remote(segments)
             local = {
                 name: size for name, (size, _) in self.local_segments(hour, camera, now).items()
@@ -796,12 +939,23 @@ class Backup:
             if not reference:
                 self.log.info(f'No recordings of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
                 entry['status'] = 'done'
-                return
+                return streamed
             folder, name = video_name(hour, zone)
-            video = join(self.settings.remote, camera, folder, name)
+            video_folder = join(self.settings.remote, camera, folder)
+            # Uploaded under a temporary name and moved into place only once
+            # checked, so a name in the remote is always a whole video.
+            temporary = join(video_folder, name + PARTIAL)
             self.log.info(f'Making the video of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
-            sent, seconds = self.stream_clip(hour, camera, video)
-            uploaded = self.list_remote(join(self.settings.remote, camera, folder)).get(name)
+            streamed = True
+            try:
+                sent, seconds = self.stream_clip(hour, camera, temporary)
+            except Stopped:
+                raise
+            except Exception:
+                self.discard(temporary)
+                raise
+            listing = self.list_remote(video_folder)
+            uploaded = listing.get(name + PARTIAL)
             expected_size = sum(reference.values())
             expected_seconds = segment_seconds(reference)
             problems = []
@@ -819,13 +973,34 @@ class Backup:
                     'in its segments'
                 )
             if problems:
+                self.discard(temporary)
                 raise BackupError(
-                    f'The video {video} was not accepted: ' + '; '.join(problems)
+                    f'The video {join(video_folder, name)} was not accepted: '
+                    + '; '.join(problems)
                     + '. Its segments are kept.'
                 )
-            entry.update(
-                status='uploaded', video=video, size=sent, seconds=round(seconds, 1)
-            )
+            # A file already under the name that this hour did not put there
+            # belongs to another hour, such as one named before Home
+            # Assistant's time zone changed. It is left alone, and this hour
+            # takes a name of its own that carries its UTC hour.
+            if name in listing and entry.get('video') != join(video_folder, name):
+                stem = name[: -len('.mp4')]
+                taken = name
+                name = f'{stem}-{hour_id(hour)}Z.mp4'
+                self.log.warning(
+                    f'{join(video_folder, taken)} belongs to another hour, so this one '
+                    f'is called {name}'
+                )
+            video = join(video_folder, name)
+            entry.update(video=video, size=sent)
+            self.save()
+            if name in listing:
+                # This hour's own, from a run stopped part way.
+                self.rclone('deletefile', video, ok_codes=(0, 3, 4))
+            self.rclone('moveto', temporary, video)
+            if self.list_remote(video_folder).get(name) != sent:
+                raise BackupError(f'{video} is not in the remote after the move')
+            entry.update(status='uploaded', seconds=round(seconds, 1))
             self.state['last_upload'] = now.isoformat()
             self.state['last_upload_file'] = video
             self.save()
@@ -839,7 +1014,8 @@ class Backup:
             folder, name = entry['video'].rsplit('/', 1)
             if self.list_remote(folder).get(name) != entry['size']:
                 entry['status'] = 'pending'
-                raise BackupError(f'{entry["video"]} is no longer in the remote as uploaded')
+                entry.pop('video', None)
+                raise BackupError(f'{folder}/{name} is no longer in the remote as uploaded')
             # Permanently, past the trash, for this step alone: the video
             # holds the same footage, and a trash full of segments would
             # count against the Drive's space for another 30 days.
@@ -852,60 +1028,100 @@ class Backup:
                 self.rclone('rmdir', '--retries', '1', folder, ok_codes=(0, 1, 3))
             entry['status'] = 'done'
             self.log.info(f'Deleted the segments of {key}, now in {entry["video"]}')
+        return streamed
 
     # -- step 3: retention -----------------------------------------------------
 
     def retention(self, now):
+        """Deletes, once a day, the videos and segments past the retention.
+
+        Only files in the application's own layout are looked at, so nothing
+        else under the remote is ever touched, and their age is the hour their
+        names and folders give, not when they were uploaded. The days are
+        counted back from the newest hour the remote holds, or from now if that
+        is earlier, so a clock that jumps forward deletes nothing more, and a
+        long outage keeps the last footage there is.
+        """
         today = now.astimezone(UTC).strftime('%Y-%m-%d')
         if self.state.get('last_retention') == today:
             return
-        cutoff = (now - dt.timedelta(days=self.settings.retention_days)).astimezone(UTC)
-        self.log.info(
-            f'Deleting what is older than {self.settings.retention_days} days '
-            f'from {self.settings.remote}'
-        )
-        # Through the remote's trash, as rclone's default for Google Drive is:
-        # a mistake here can still be undone for as long as Drive keeps it.
+        zone = self.time_zone()
+        if zone is None:
+            return
+        remote = self.settings.remote
         result = self.rclone(
-            'delete',
-            self.settings.remote,
-            '--min-age',
-            cutoff.strftime('%Y-%m-%dT%H:%M:%S'),
-            '-v',
+            'lsjson',
+            '-R',
+            '--files-only',
+            '--include',
+            '/segments/????-??-??/??/*/*',
+            '--include',
+            '/*/????-??-??/*',
+            remote,
             ok_codes=(0, 3),
         )
-        deleted = len(re.findall(r': Deleted$', result.stderr or '', re.M))
-        # Then the folders that left empty, the days and cameras that are
-        # gone. rmdirs removes only empty ones, and keeps the remote's root.
-        self.rclone('rmdirs', self.settings.remote, '--leave-root', ok_codes=(0, 3))
-        self.log.info(f'Retention deleted {deleted} file(s) older than {cutoff:%Y-%m-%d %H:%M} UTC')
+        try:
+            entries = json.loads(result.stdout or '[]') if result.returncode == 0 else []
+        except ValueError as error:
+            raise BackupError(f'rclone lsjson returned something unreadable: {error}')
+        found = []
+        for entry in entries:
+            parsed = layout_hour(entry['Path'], zone)
+            if parsed:
+                found.append((parsed[1], parsed[0], entry['Path']))
+        if found:
+            newest = max(hour for hour, _, _ in found)
+            anchor = min(floor_hour(now), newest)
+            cutoff = anchor - dt.timedelta(days=self.settings.retention_days)
+            open_hours = {
+                key for key, e in self.state['hours'].items()
+                if e['status'] in ('pending', 'uploaded')
+            }
+            doomed = sorted(
+                path for hour, camera, path in found
+                if hour + HOUR <= cutoff and f'{camera} {hour_id(hour)}' not in open_hours
+            )
+        else:
+            cutoff, doomed = None, []
+        if doomed:
+            self.log.info(
+                f'Deleting {len(doomed)} file(s) of hours that ended before '
+                f'{cutoff:%Y-%m-%d %H}:00 UTC, {self.settings.retention_days} days '
+                f'before the newest hour in {remote}'
+            )
+            with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as listing:
+                listing.write('\n'.join(doomed) + '\n')
+            try:
+                # Through the remote's trash, as rclone's default for Google
+                # Drive is: a mistake here can still be undone for as long as
+                # Drive keeps it.
+                self.rclone('delete', remote, '--files-from-raw', listing.name)
+            finally:
+                os.unlink(listing.name)
+            # Then the folders that left empty, inside the date folders the
+            # deleted files were in, and those themselves. Nothing outside
+            # them is looked at, and rmdirs removes only empty folders.
+            folders = sorted(
+                {'/'.join(path.split('/')[:2]) for path in doomed}
+            )
+            for folder in folders:
+                self.rclone('rmdirs', join(remote, folder), ok_codes=(0, 3))
+        self.log.info(
+            f'Retention deleted {len(doomed)} file(s)'
+            + (f' of hours that ended before {cutoff:%Y-%m-%d %H}:00 UTC' if cutoff else '')
+        )
         self.state['last_retention'] = today
 
     # -- the cycle -------------------------------------------------------------
 
-    def run_cycle(self, now):
-        errors = []
-
-        def failed(what, error):
-            message = self.redact(f'{what}: {error}')
-            errors.append(message)
-            self.log.error(message)
-
-        current = floor_hour(now)
-        cursor = self.state.get('cursor')
-        first = parse_hour(cursor) if cursor else current - HOUR
-        if first > current:
-            first = current - HOUR
+    def copy_hours(self, first, current, now, copy_failed, failed):
+        """Step 1: copies what is new, hour by hour from `first` to `current`."""
         hours_state = self.state['hours']
-
-        self.load_frigate_cameras()
-
-        # Step 1: copy what is new, hour by hour from the oldest still open.
-        copy_failed = set()
         hour = first
         while hour <= current:
             settled = hour + HOUR + SETTLE <= now
             for camera in self.local_cameras(hour):
+                self._check_stop()
                 if not self.selected(camera):
                     continue
                 key = f'{camera} {hour_id(hour)}'
@@ -923,16 +1139,64 @@ class Backup:
                 try:
                     if self.copy_segments(hour, camera, now):
                         hours_state.setdefault(key, {'status': 'pending'})
-                except BackupError as error:
+                except Stopped:
+                    raise
+                except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
                     copy_failed.add(key)
-                    failed(f'Copying the segments of {key}', error)
+                    # Owed until it is copied, so the cursor waits for it.
+                    if self.local_segments(hour, camera, now):
+                        hours_state.setdefault(key, {'status': 'pending'})
+                    failed(f'Copying the segments of {key}', error, footage=True)
             hour += HOUR
+
+    def run_cycle(self, now, clock=None):
+        """Runs one cycle and returns its errors.
+
+        `clock`, when given, is asked the time again between two videos, so
+        the open hours' segments are copied as they are then.
+        """
+        errors = []
+        footage_errors = []
+
+        def failed(what, error, footage=False):
+            if not isinstance(error, BackupError):
+                error = f'{type(error).__name__}: {error}'
+            message = self.redact(f'{what}: {error}')
+            errors.append(message)
+            if footage:
+                footage_errors.append(message)
+            self.log.error(message)
+
+        try:
+            self._cycle(now, clock, failed)
+        except Stopped:
+            self.log.info('Stopping part way through the cycle; it picks up from here')
+            self.save()
+            return errors
+        self.report(now, errors, footage_errors)
+        self.save()
+        return errors
+
+    def _cycle(self, now, clock, failed):
+        current = floor_hour(now)
+        cursor = self.state.get('cursor')
+        first = parse_hour(cursor) if cursor else current - HOUR
+        if first > current:
+            first = current - HOUR
+        hours_state = self.state['hours']
+
+        self.load_frigate_cameras()
+
+        # Step 1: copy what is new, hour by hour from the oldest still open.
+        copy_failed = set()
+        self.copy_hours(first, current, now, copy_failed, failed)
         self.save()
         if not copy_failed:
             self.state['synced_at'] = now.isoformat()
 
         # Step 2: one video for each hour that is over.
         for key in sorted(hours_state, key=lambda k: (k.split(' ')[1], k)):
+            self._check_stop()
             entry = hours_state[key]
             camera, text = key.rsplit(' ', 1)
             hour = parse_hour(text)
@@ -943,24 +1207,58 @@ class Backup:
             if not self.settings.consolidate:
                 entry['status'] = 'done'
                 continue
+            next_try = entry.get('next_try')
+            if next_try and now < dt.datetime.fromisoformat(next_try):
+                continue
+            streamed = False
             try:
-                self.consolidate(hour, camera, entry, now)
-            except BackupError as error:
-                entry['attempts'] = entry.get('attempts', 0) + 1
-                failed(f'Making the video of {key}', error)
+                streamed = self.consolidate(hour, camera, entry, now)
+            except Stopped:
+                raise
+            except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
+                streamed = True
+                attempts = entry.get('attempts', 0) + 1
+                delay = min(RETRY_FIRST * 2 ** (attempts - 1), RETRY_MAX)
+                entry['attempts'] = attempts
+                entry['next_try'] = (now + delay).isoformat()
+                failed(
+                    f'Making the video of {key} (attempt {attempts}, next after '
+                    f'{now + delay:%H:%M} UTC)',
+                    error,
+                )
                 if hour + HOUR + GIVE_UP <= now and entry['status'] == 'pending':
-                    if self.list_remote(self.segments_path(hour, camera)):
+                    try:
+                        kept = self.list_remote(self.segments_path(hour, camera))
+                    except BackupError:
+                        kept = {}
+                    if kept:
                         entry['status'] = 'kept'
                         self.log.warning(
-                            f'Gave up on the video of {key}; its segments stay in the remote'
+                            f'Gave up on the video of {key}; its segments stay in the '
+                            f'remote until the retention deletes them'
                         )
+            else:
+                entry.pop('attempts', None)
+                entry.pop('next_try', None)
             self.save()
             self.beat()
+            if streamed:
+                # A video can take minutes. The hours still being recorded
+                # are copied again before the next one, so a catch-up after
+                # downtime does not hold the near-real-time copies back.
+                fresh = clock() if clock else now
+                fresh_hour = floor_hour(fresh)
+                self.copy_hours(
+                    max(first, fresh_hour - HOUR), fresh_hour, fresh, copy_failed, failed
+                )
+                self.save()
 
         # Step 3: once a day, what is past the retention.
         try:
             self.retention(now)
-        except BackupError as error:
+        except Stopped:
+            raise
+        except Exception as error:  # noqa: BLE001
             failed('Applying the retention', error)
 
         # The oldest hour anything is still owed for is where the next cycle
@@ -979,23 +1277,29 @@ class Backup:
         ]:
             del hours_state[key]
 
-        self.report(now, errors)
-        self.save()
-        return errors
-
     # -- step 4: status ----------------------------------------------------------
 
-    def report(self, now, errors):
+    def report(self, now, errors, footage_errors=()):
+        """Updates the sensor, and the notification.
+
+        Every error shows in the sensor's last_error, but only footage not
+        reaching the remote, a copy of segments that failed, counts as
+        failing: an hourly video that keeps failing while its segments are
+        safe in the remote is not worth a notification.
+        """
         state = self.state
         if errors:
             state['last_error'] = errors[-1]
             state['last_error_at'] = now.isoformat()
+        if footage_errors:
             state['failing_since'] = state.get('failing_since') or now.isoformat()
         else:
             state['failing_since'] = None
 
         failing_since = state.get('failing_since')
-        if failing_since and not state.get('notified'):
+        if failing_since:
+            # Raised again every cycle while it lasts, under the same id, so
+            # it comes back after Home Assistant restarts.
             if now - dt.datetime.fromisoformat(failing_since) > NOTIFY_AFTER:
                 try:
                     self.home_assistant(
@@ -1004,18 +1308,19 @@ class Backup:
                         {
                             'notification_id': NOTIFICATION_ID,
                             'title': 'Frigate Backup is failing',
-                            'message': (
+                            'message': self.redact(
                                 f'Recordings have not reached {self.settings.remote} '
                                 f'since {failing_since}. The last error was: '
                                 f'{state.get("last_error")}'
                             ),
                         },
                     )
+                    if not state.get('notified'):
+                        self.log.warning('Told Home Assistant the backup is failing')
                     state['notified'] = True
-                    self.log.warning('Told Home Assistant the backup is failing')
-                except (OSError, ValueError) as error:
+                except (OSError, ValueError, http.client.HTTPException) as error:
                     self.log.warning(f'Could not raise the notification: {error}')
-        elif not failing_since and state.get('notified'):
+        elif state.get('notified'):
             try:
                 self.home_assistant(
                     'POST',
@@ -1063,7 +1368,12 @@ def main():
     options_path = os.environ.get('FRIGATE_BACKUP_OPTIONS', '/data/options.json')
     with open(options_path, encoding='utf-8') as file:
         options = json.load(file)
-    settings = Settings(options)
+    try:
+        settings = Settings(options)
+    except ValueError as error:
+        stamp = dt.datetime.now().strftime('%H:%M:%S')
+        print(f'[{stamp}] FATAL: {error}', flush=True)
+        sys.exit(1)
     backup = Backup(settings)
     log = backup.log
     log.info(
@@ -1073,20 +1383,24 @@ def main():
     if not settings.consolidate:
         log.info('consolidate_hourly is off, so segments are kept as they are')
 
-    stopping = []
-    signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
-    signal.signal(signal.SIGINT, lambda *_: stopping.append(True))
-    while not stopping:
+    # A stop ends the cycle between two hours, and ends the rclone running.
+    signal.signal(signal.SIGTERM, lambda *_: backup.stop())
+    signal.signal(signal.SIGINT, lambda *_: backup.stop())
+
+    def clock():
+        return dt.datetime.now(UTC)
+
+    while not backup.stopping:
         started = time.monotonic()
         try:
-            errors = backup.run_cycle(dt.datetime.now(UTC))
-            if not errors:
+            errors = backup.run_cycle(clock(), clock=clock)
+            if not errors and not backup.stopping:
                 log.debug('Cycle finished')
         except Exception:  # noqa: BLE001 - one bad cycle must not end the loop
             log.error('The cycle failed: ' + traceback.format_exc(limit=3))
         backup.beat()
         deadline = started + settings.interval * 60
-        while not stopping and time.monotonic() < deadline:
+        while not backup.stopping and time.monotonic() < deadline:
             time.sleep(1)
     log.info('Stopped')
 

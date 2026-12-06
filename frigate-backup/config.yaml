@@ -30,7 +30,8 @@ options:
 # The options are in the order the Configuration tab shows them, which is why
 # they are not alphabetical.
 schema:
-  remote: match(^[^\s:]+:.*$)
+  # A folder in the remote, never its root: gdrive: and gdrive:/ are refused.
+  remote: match(^[^\s:]+:/*[^/\s].*$)
   frigate_url: url
   cameras:
     - match(^[A-Za-z0-9_-]+$)

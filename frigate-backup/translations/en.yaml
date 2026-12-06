@@ -27,10 +27,11 @@ configuration:
   remote:
     description: >-
       The rclone remote and folder to back up to, such as gdrive:Frigate. The
-      remote's name is the section name in rclone.conf.
+      remote's name is the section name in rclone.conf. It needs a folder: the
+      root of a remote, such as gdrive:, is refused.
     name: Remote
   retention_days:
     description: >-
-      How many days of recordings the remote keeps. Older ones go to the
-      remote's trash once a day.
+      How many days of recordings the remote keeps, counted back from the newest
+      hour in it. Older ones go to the remote's trash once a day.
     name: Days to keep

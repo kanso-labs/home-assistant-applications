@@ -14,8 +14,9 @@
 # folder. Its state says it was stopped three hours ago, part way through the
 # hour before last, so the first cycle has to catch up: it copies the current
 # hour's segments, turns the two finished hours into one video each, and
-# deletes a video past the retention. Nothing reaches Google Drive, Home
-# Assistant or Frigate.
+# deletes a video past the retention while leaving a file of its own age that is
+# not in the application's layout. Nothing reaches Google Drive, Home Assistant
+# or Frigate.
 set -euo pipefail
 
 image="${1:?usage: $0 <image>}"
@@ -213,15 +214,17 @@ cat > "${work}/data/state.json" << JSON
 }
 JSON
 
-# A video from 40 days ago, past the retention, and one from 20, inside it.
+# A video from 40 days ago, past the retention, and one from 20, inside it,
+# both by the dates in their names. Beside the old one, a file of the same age
+# that is not in the application's layout, which retention must leave alone.
 old_video="${work}/backup/Frigate/front_door/$(date -u -d "@$((now - 40 * 86400))" +%Y-%m-%d)/09h.mp4"
 kept_video="${work}/backup/Frigate/front_door/$(date -u -d "@$((now - 20 * 86400))" +%Y-%m-%d)/09h.mp4"
-for video in "${old_video}" "${kept_video}"; do
-  mkdir -p "$(dirname "${video}")"
-  echo 'an old video' > "${video}"
+stranger="${work}/backup/Frigate/notes/$(date -u -d "@$((now - 40 * 86400))" +%Y-%m-%d)/notes.txt"
+for file in "${old_video}" "${kept_video}" "${stranger}"; do
+  mkdir -p "$(dirname "${file}")"
+  echo 'an old file' > "${file}"
+  touch -d "@$((now - 40 * 86400))" "${file}"
 done
-touch -d "@$((now - 40 * 86400))" "${old_video}"
-touch -d "@$((now - 20 * 86400))" "${kept_video}"
 
 echo 'Starting Frigate Backup'
 docker run -d --name "${app}" --network "${prefix}-net" --ip 172.31.252.10 \
@@ -286,6 +289,16 @@ else
   fail 'the video past the retention is still there'
 fi
 if [[ -e "${kept_video}" ]]; then pass 'the video inside the retention is kept'; else fail 'the video inside the retention was deleted'; fi
+if [[ -e "${stranger}" ]]; then
+  pass 'a file outside the layout is left alone, however old'
+else
+  fail 'retention deleted a file outside the layout'
+fi
+if [[ -n "$(find "${work}/backup" -name '*.partial')" ]]; then
+  fail 'a temporary upload was left behind'
+else
+  pass 'no temporary upload is left behind'
+fi
 
 echo 'Checking what Home Assistant was told'
 
