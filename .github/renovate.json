@@ -169,6 +169,7 @@
         "plexinc/pms-docker",
         "qbittorrent-nox",
         "raydak-labs/configarr",
+        "rclone/rclone",
         "traefik/traefik"
       ],
       "semanticCommitType": "fix"

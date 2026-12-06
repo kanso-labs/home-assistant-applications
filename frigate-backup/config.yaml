@@ -1,0 +1,43 @@
+arch:
+  - aarch64
+  - amd64
+description:
+  Copies Frigate's recordings to Google Drive, or any other rclone remote,
+  minutes after they are recorded. Each finished hour becomes one video per
+  camera, and the oldest are deleted after the days you choose.
+# The sensor and the persistent notification are written through Home
+# Assistant's own API, at /core/api/states and /core/api/services.
+homeassistant_api: true
+image: 'ghcr.io/kanso-labs/home-assistant-application-frigate-backup'
+init: false
+map:
+  # rclone.conf lives here, and rclone writes it back each time it refreshes
+  # the remote's OAuth token, so the mapping is writable.
+  - read_only: false
+    type: app_config
+  # Frigate's recordings are only ever read.
+  - read_only: true
+    type: media
+name: Frigate Backup
+options:
+  cameras: []
+  consolidate_hourly: true
+  frigate_url: 'http://ccab4aaf-frigate:5000'
+  interval_minutes: 2
+  log_level: info
+  remote: 'gdrive:Frigate'
+  retention_days: 30
+# The options are in the order the Configuration tab shows them, which is why
+# they are not alphabetical.
+schema:
+  remote: match(^[^\s:]+:.*$)
+  frigate_url: url
+  cameras:
+    - match(^[A-Za-z0-9_-]+$)
+  interval_minutes: int(1,60)
+  consolidate_hourly: bool
+  retention_days: int(1,3650)
+  log_level: list(trace|debug|info|notice|warning|error|fatal)
+slug: frigate-backup
+url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/frigate-backup'
+version: '0.1.0' # x-release-please-version
