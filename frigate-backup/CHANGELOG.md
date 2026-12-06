@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.2.0...frigate-backup-v0.2.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **frigate-backup:** address the follow-ups of the second re-check ([#1273](https://github.com/kanso-labs/home-assistant-applications/issues/1273)) ([2036984](https://github.com/kanso-labs/home-assistant-applications/commit/20369845b25125fd62693a882b5793a5a1678723))
+
 ## [0.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.1.0...frigate-backup-v0.2.0) (2026-12-06)
 
 
