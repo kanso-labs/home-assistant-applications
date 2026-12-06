@@ -1,0 +1,390 @@
+# Home Assistant Application: Frigate Backup
+
+Frigate Backup copies [Frigate](https://frigate.video/)'s recordings to Google
+Drive, or to any other remote [rclone](https://rclone.org/) can write to, a few
+minutes after they are recorded. If the server is stolen or breaks, the remote
+is only minutes behind it.
+
+Frigate records in 10-second segments, and a remote full of them is hard to
+watch. So once an hour is over, the application asks Frigate for that whole hour
+as one video, uploads it, checks it, and only then deletes the hour's segments
+from the remote. Once a day, it deletes the videos and segments older than the
+days you keep, and nothing else in the remote.
+
+It has no web interface. It reports to Home Assistant through a sensor, and
+raises a notification when recordings have not reached the remote for half an
+hour, and another when the hourly videos stop being made.
+
+**This application is new and has not yet run on a real Home Assistant.** What
+it still has to show there is that it reaches Frigate's API at
+`ccab4aaf-frigate:5000`, that uploads to Google Drive keep up with a day of
+recordings, that the hourly videos play in Drive, and that the sensor and the
+notification appear in Home Assistant.
+
+## Installation
+
+1. Make an `rclone.conf`, as described below, on a computer with a web browser.
+2. Add this repository to your Home Assistant instance.
+3. Install the "Frigate Backup" application.
+4. Copy `rclone.conf` into this application's configuration folder. That is
+   `addon_configs/2dd33fbd_frigate-backup` on Home Assistant's file shares, with
+   the Samba or the Studio Code Server application, or
+   `/addon_configs/2dd33fbd_frigate-backup` from the SSH application. Its name
+   there carries the same prefix as its **Hostname** on the **Info** tab.
+5. If the remote in `rclone.conf` is not called `gdrive`, set **Remote** on the
+   **Configuration** tab to its name.
+6. Start it, and check the log. Within a few minutes it says it copied the first
+   segments.
+
+### Making `rclone.conf` for Google Drive
+
+rclone reaches Google Drive through an OAuth client, and the client has to be
+your own. rclone's own page,
+[Making your own client_id](https://rclone.org/drive/#making-your-own-client-id),
+says its shared client "is being retired and will stop working during 2026", so
+that making your own is now required rather than merely recommended, and that a
+client of your own also escapes the rate limit every user of the shared one
+shares. Making one takes a few minutes in the Google Cloud console, and that
+page walks through it. In short:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a
+   project and enable the **Google Drive API** in it.
+2. Configure the consent screen with the audience **External**, and add the
+   scope `https://www.googleapis.com/auth/drive.file`. That scope lets rclone
+   see and change only the files it creates itself, and none of the rest of your
+   Drive.
+3. Create an OAuth client of the type **Desktop app**, and note its client ID
+   and secret.
+4. Under **Audience**, select **Publish app**. A client left in **Testing** has
+   its sign-in expire after seven days, and the backup stops with it. An app for
+   your own use needs no verification by Google; you click through a warning
+   that it is unverified when you sign in.
+
+Then, on a computer with a browser,
+[install rclone](https://rclone.org/install/) and run `rclone config`:
+
+- **n** for a new remote, and call it `gdrive`;
+- **drive** as the storage;
+- your client ID and client secret;
+- `drive.file` as the scope;
+- nothing for the service account file, and **n** for the advanced settings;
+- **y** to sign in with the web browser, then sign in with the Google account
+  whose Drive should hold the recordings;
+- **n** for a shared drive, and **y** to keep the remote.
+
+`rclone config file` says where it wrote `rclone.conf`. The file holds a token
+that gives access to your Drive, so copy it the way you would a password, and
+delete the copy on the computer once the application runs. Its section looks
+like this, with your own values:
+
+```ini
+[gdrive]
+type = drive
+client_id = 1234567890-example.apps.googleusercontent.com
+client_secret = …
+scope = drive.file
+token = {"access_token":"…","refresh_token":"…",…}
+```
+
+Under `drive.file`, rclone cannot see a file or folder it did not create,
+[as rclone says](https://rclone.org/drive/). So do not make the `Frigate` folder
+in Drive by hand: the application would not see it, and would create a second
+folder with the same name beside it. Let the first upload make it.
+
+Any other rclone remote works the same way: make it with `rclone config`, copy
+the file, and name it in **Remote**. Only Google Drive has been tried.
+
+The application never prints, logs or reports what `rclone.conf` holds. Every
+log line, error, sensor attribute and notification has the file's secrets, and
+anything shaped like an OAuth token, taken out first.
+
+## Configuration
+
+```yaml
+remote: gdrive:Frigate
+frigate_url: http://ccab4aaf-frigate:5000
+cameras: []
+interval_minutes: 2
+consolidate_hourly: true
+retention_days: 30
+log_level: info
+```
+
+### Option: `remote`
+
+The rclone remote and the folder in it to back up to, written as rclone writes
+them: the remote's name from `rclone.conf`, a colon, and a path. The default,
+`gdrive:Frigate`, is a folder called Frigate at the top of the Drive the remote
+signs in to, created on the first upload.
+
+It has to be a folder. The root of a remote, such as `gdrive:` or `gdrive:/`, is
+refused on the Configuration tab, and the application will not start with one.
+Give the application a folder of its own, and keep nothing else in it.
+
+### Option: `frigate_url`
+
+Where Frigate's API answers on Home Assistant's internal network. The default is
+the Frigate application from Frigate's own repository, on its internal port
+5000, which needs no login. The **Full Access** and **Beta** variants of Frigate
+have hostnames of their own, shown as **Hostname** on Frigate's **Info** tab;
+use that with `:5000`.
+
+### Option: `cameras`
+
+The cameras to back up, by the names Frigate gives them, such as `front_door`.
+Empty, the default, backs up every camera Frigate has, including ones added
+later.
+
+A camera called `segments` is never backed up, and the log says so once at each
+start: the remote's `segments` folder holds every camera's segments, and that
+camera's videos would land in it. Rename the camera in Frigate to back it up.
+
+### Option: `interval_minutes`
+
+How often new segments are copied, from 1 to 60 minutes. The default is 2. A
+segment is copied once it is 30 seconds old, so the remote is never further
+behind than the interval and half a minute.
+
+### Option: `consolidate_hourly`
+
+On, the default, each finished hour becomes one video per camera, and its
+segments are deleted from the remote once the video is checked. Off, the
+segments stay as they are, until the retention deletes them.
+
+### Option: `retention_days`
+
+How many days of recordings the remote keeps, from 1 to 3650. The default is 30.
+Once a day, the videos and segments older than that go to the remote's trash.
+The days are counted back from the newest hour in the remote; see
+[Retention](#retention).
+
+### Option: `log_level`
+
+How much the log says. `info`, the default, says what was copied and uploaded,
+and why anything failed. `debug` adds what each cycle found, and `trace` the
+rclone commands it ran.
+
+### Watchdog
+
+Turn on **Watchdog** on the application's Info tab to have Home Assistant
+restart Frigate Backup when its loop stops turning, not only when it exits. The
+loop writes a heartbeat after each cycle and after each hourly video, and the
+check fails when the heartbeat is an hour old. It is off by default.
+
+## What lands where
+
+With the default remote, `gdrive:Frigate`, and a camera called `front_door`:
+
+| In the remote                                         | What it is                                           |
+| ----------------------------------------------------- | ---------------------------------------------------- |
+| `Frigate/segments/2026-12-06/14/front_door/05.10.mp4` | A 10-second segment of the hour still being recorded |
+| `Frigate/front_door/2026-12-06/11h.mp4`               | One finished hour of `front_door`, as one video      |
+
+The segments keep Frigate's own layout: the date and hour in UTC, then the
+camera, then the minute and second the segment starts at. They stay only until
+their hour has its video.
+
+The hourly videos are named in Home Assistant's time zone, so `11h.mp4` in the
+folder `2026-12-06` is the hour that started at 11:00 on that day, local time.
+When the clocks go back, the second of the two hours with the same name gets
+`-2` after it, such as `01h-2.mp4`.
+
+### How an hour becomes one video
+
+Every cycle, the application copies the segments of the hours still open, the
+current one and the one before, and lists only those hours' folders in the
+remote, never the whole tree. Ten minutes after an hour ends, it:
+
+1. asks Frigate for the hour, at
+   `/api/<camera>/start/<start>/end/<end>/clip.mp4`, which Frigate builds from
+   its own recordings without re-encoding them;
+2. streams it straight to the remote, without writing it to disk;
+3. checks that the remote holds every byte sent, that the video is at least 90%
+   the size of the hour's segments, and that it lasts at least 80% as long as
+   they do, reading the duration from the video as it streams;
+4. only then deletes the hour's segments from the remote, permanently, skipping
+   Google Drive's trash, since the video holds the same footage.
+
+The video is uploaded as `11h.mp4.partial`, and moved to `11h.mp4` only once it
+has passed every check, so a file without `.partial` is always a whole hour. A
+video that fails a check, or whose stream from Frigate breaks off, is deleted
+again. A name already taken by a file another hour left, as can happen after
+Home Assistant's time zone changes, is never overwritten: the hour is named
+after its UTC hour instead, such as `11h-2026-12-06T14Z.mp4`.
+
+When Frigate cannot make the clip, or the video fails a check, the segments stay
+and the hour is tried again: after 2 minutes, then 4, 8 and so on, but at least
+once an hour, so a stuck hour is not downloaded and uploaded again every cycle.
+An hour that still has no video a day after it ended keeps its segments, and the
+log says so; they stay until the retention deletes them.
+
+A catch-up after downtime can mean many videos in one cycle. The segments of the
+hours still being recorded are copied again after each one, so the remote stays
+minutes behind while the videos are made.
+
+What has been done is kept in `/data/state.json`. After a restart, the
+application picks up from the oldest hour it still owes, so an hour is neither
+done twice nor skipped. An hour that ended while it was stopped goes straight
+into its video, without its segments being uploaded first.
+
+### Retention
+
+Once a day, the application deletes from the remote the files of its own layout
+that are older than `retention_days`, and nothing else:
+
+- the hourly videos, `<camera>/<date>/<HH>h….mp4`;
+- the segments, `segments/<date>/<HH>/<camera>/<MM.SS>.mp4`.
+
+A file of any other name, or in any other folder, is left alone, and so is every
+folder outside those date folders. Inside them, folders left empty are removed.
+Only segments named the way Frigate names them, `<MM.SS>.mp4`, are copied in the
+first place, so nothing goes up that the retention would never delete.
+
+A file's age is the hour its folder and name give, not when it was uploaded, and
+the days are counted back from the newest hour in the remote, or from now if
+that is earlier. So a clock that jumps forward deletes nothing more, and after a
+long outage the remote still holds the last `retention_days` of footage there
+is. The segments of an hour that never got its video are deleted with the rest
+of their day.
+
+One run deletes at most the oldest 7 days of hours that are due, and the log
+says how many files it left for the next runs. A run in step with the clock
+deletes one day, so the limit only matters after an outage, after lowering
+`retention_days`, or after a clock that jumped forward, and then the backlog
+clears at 7 days a day, while a mistake costs at most a week a day. A run that
+fails is tried again an hour later, not every cycle.
+
+That is the only time the application lists the whole remote. These deletions go
+through Google Drive's trash, so a mistake can be undone for as long as Drive
+keeps the trash, which is 30 days.
+
+## Getting footage back
+
+Everything in the remote plays on its own, as ordinary MP4 files: the hourly
+videos, and the 10-second segments of the hours that have none yet.
+
+- **In a browser:** open Google Drive, go to the `Frigate` folder, then the
+  camera and the date, and download the hour, or play it in Drive's own viewer.
+  The hours are in Home Assistant's time zone. The most recent footage is under
+  `segments/`, by UTC date and hour.
+- **With rclone,** on any computer with the same `rclone.conf`:
+
+  ```sh
+  rclone copy gdrive:Frigate/front_door/2026-12-06 ./front_door-2026-12-06
+  rclone copy gdrive:Frigate/segments/2026-12-06/14/front_door ./segments-14
+  ```
+
+  The first copies a day of hourly videos, the second an hour of segments.
+  `rclone ls gdrive:Frigate` lists what there is.
+
+Footage deleted by the retention is in Drive's trash for 30 days, where Drive's
+web interface can restore it.
+
+## Status in Home Assistant
+
+The application keeps a sensor up to date after every cycle:
+`sensor.frigate_backup`.
+
+| Field                         | What it says                                                     |
+| ----------------------------- | ---------------------------------------------------------------- |
+| State                         | When something was last uploaded, segment or hourly video        |
+| `lag_minutes`                 | How long since every finished segment was last in the remote     |
+| `last_error`, `last_error_at` | The last thing that failed, and when; kept after recovery        |
+| `failing_since`               | When copies to the remote began failing, or empty when they work |
+| `last_upload_file`            | The last file uploaded                                           |
+| `newest_segment`              | Each camera's newest finished segment in Frigate's recordings    |
+| `open_hours`                  | Hours copied but not yet turned into a video                     |
+
+`lag_minutes` stays at 0 while every cycle copies what it finds, and grows by
+the minute while they fail, so it is what to build an automation on. The sensor
+is written through Home Assistant's API rather than defined by an integration,
+so it has no unique ID and cannot be edited in the UI, and it is gone after Home
+Assistant restarts until the next cycle writes it again, a few minutes later.
+
+When recordings have not reached the remote for more than 30 minutes, the
+application raises a persistent notification, **Frigate Backup is failing**,
+with the last error. That is when every copy of segments has failed, or when
+Frigate has stopped writing them: a camera that Frigate records continuously
+that has written no segment for 30 minutes, as when Frigate has stopped or lost
+the camera. The application raises it again every cycle while that lasts, so it
+comes back after Home Assistant restarts, and dismisses it once copies succeed
+and every such camera is writing again.
+
+Which cameras record continuously is read from Frigate's `/api/config`, which
+reflects the switches Frigate offers at runtime, from Home Assistant or MQTT, as
+well as its configuration. A camera counts when it is on, its recording is on,
+and `record.continuous.days` is above 0. A camera whose recording is off, or
+that keeps only what has motion, alerts or detections in it, can rightly write
+nothing for hours, so it raises nothing. When Frigate stops answering, the
+cameras it last reported are still watched. `newest_segment` shows, for every
+camera, when it last wrote a segment, for an automation of your own on the
+others.
+
+An hourly video that fails, and is retried, shows in `last_error` alone, since
+its segments are safe in the remote. When an hour is given up on a day after it
+ended, or a video fails in a way the application does not recognize, which the
+log then shows with a traceback, it raises a second notification, **Frigate
+Backup is not making hourly videos**. It names the hours, says their 10-second
+segments are safe in the remote, comes back every cycle like the first, and is
+dismissed once a video is made again.
+
+## Storage
+
+| Path                        | Access     | Holds                                                               |
+| --------------------------- | ---------- | ------------------------------------------------------------------- |
+| `/config/rclone.conf`       | read/write | The remote and its credentials; rclone writes refreshed tokens back |
+| `/media/frigate/recordings` | read-only  | Frigate's recordings, which are only ever read                      |
+| `/data/state.json`          | read/write | Which hours are copied, which have their video, and the status      |
+
+`/config` is this application's own configuration folder, and `/media` is Home
+Assistant's media folder, where the Frigate application keeps its recordings.
+The application cannot write to `/media`, so it can never delete a recording
+from the server.
+
+## Security
+
+The application asks for no more than it uses:
+
+- `/media` read-only, and its own configuration folder;
+- Home Assistant's API, for the sensor and the notification;
+- no privileges, no host network, and Home Assistant's default AppArmor profile;
+- no web interface, no ingress and no published port.
+
+rclone is the official build, at a pinned version. The image is built only if
+the release's list of checksums carries a good signature from rclone's signing
+key, and the download matches its line in that list.
+
+## Backups
+
+Backups are taken hot. The state is a small file written whole each time, so
+there is nothing to catch part way through a write. A backup includes
+`rclone.conf`, and with it the token to your Drive, so keep backups as safe as
+the file itself.
+
+## Updates
+
+Version bumps of rclone arrive as pull requests against the repository and reach
+you as an application update once released.
+
+## Support
+
+Open an issue on the
+[issue tracker](https://github.com/kanso-labs/home-assistant-applications/issues).
+
+For questions about rclone itself, see [its documentation](https://rclone.org/)
+and [its forum](https://forum.rclone.org/). For Frigate, see
+[its documentation](https://docs.frigate.video/).
+
+## Credits
+
+This application is new rather than a port. Its shape follows the other
+applications in this repository.
+
+rclone is developed by
+[Nick Craig-Wood and its contributors](https://github.com/rclone/rclone) and is
+licensed under the MIT licence. Frigate is developed by
+[Blake Blackshear and its contributors](https://github.com/blakeblackshear/frigate).
+
+The icon is the [`cctv`](https://pictogrammers.com/library/mdi/icon/cctv/)
+symbol from Material Design Icons, licensed under the Apache-2.0, on a rounded
+square, and the logo sets that icon beside the application's name.

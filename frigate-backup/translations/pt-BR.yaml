@@ -1,0 +1,39 @@
+configuration:
+  cameras:
+    description: >-
+      As câmeras do Frigate a copiar, pelo nome que o Frigate dá a elas, como
+      front_door. Deixe vazio para copiar todas as câmeras do Frigate.
+    name: Câmeras
+  consolidate_hourly:
+    description: >-
+      Transforma cada hora terminada em um vídeo por câmera e apaga do remoto os
+      segmentos de 10 segundos daquela hora. Desligado, mantém os segmentos como
+      estão.
+    name: Um vídeo por hora
+  frigate_url:
+    description: >-
+      Onde a API do Frigate responde na rede interna do Home Assistant. O padrão
+      é o aplicativo Frigate do repositório do próprio Frigate.
+    name: URL do Frigate
+  interval_minutes:
+    description: >-
+      De quanto em quanto tempo os segmentos novos são copiados, de 1 a 60
+      minutos. O remoto nunca fica mais atrasado do que isso, mais 30 segundos.
+    name: Intervalo em minutos
+  log_level:
+    description: >-
+      Quanto o log diz. info diz o que foi copiado e enviado; debug e trace
+      dizem mais.
+    name: Nível de log
+  remote:
+    description: >-
+      O remoto do rclone e a pasta para onde copiar, como gdrive:Frigate. O nome
+      do remoto é o nome da seção no rclone.conf. Precisa de uma pasta: a raiz
+      de um remoto, como gdrive:, é recusada.
+    name: Remoto
+  retention_days:
+    description: >-
+      Quantos dias de gravações o remoto guarda, contados a partir da hora mais
+      recente que ele tem. As mais antigas vão para a lixeira do remoto uma vez
+      por dia.
+    name: Dias a guardar

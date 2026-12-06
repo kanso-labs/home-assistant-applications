@@ -1,0 +1,19 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Frigate Backup
+# Runs the backup loop
+# ==============================================================================
+
+# rclone.conf holds the remote's credentials, and only its owner can make it, so
+# without one there is nothing to do but say where it goes. The file is never
+# read here, only looked for.
+if [[ ! -f /config/rclone.conf ]]; then
+  bashio::exit.nok "There is no rclone.conf in this application's configuration folder, addon_configs/2dd33fbd_frigate-backup on the host. The Documentation tab says how to make one."
+fi
+
+# rclone writes a refreshed OAuth token back into rclone.conf, so the file stays
+# readable by root alone.
+chmod 600 /config/rclone.conf
+
+exec python3 -u /usr/lib/frigate-backup/frigate_backup.py

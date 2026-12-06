@@ -1,0 +1,37 @@
+configuration:
+  cameras:
+    description: >-
+      The Frigate cameras to back up, by the name Frigate gives them, such as
+      front_door. Leave it empty to back up every camera Frigate has.
+    name: Cameras
+  consolidate_hourly:
+    description: >-
+      Turn each finished hour into one video per camera and delete that hour's
+      10-second segments from the remote. Off keeps the segments as they are.
+    name: One video per hour
+  frigate_url:
+    description: >-
+      Where Frigate's API answers on Home Assistant's internal network. The
+      default is the Frigate application from Frigate's own repository.
+    name: Frigate URL
+  interval_minutes:
+    description: >-
+      How often new segments are copied, from 1 to 60 minutes. The remote is
+      never further behind than this, plus 30 seconds.
+    name: Interval in minutes
+  log_level:
+    description: >-
+      How much the log says. info says what was copied and uploaded; debug and
+      trace say more.
+    name: Log level
+  remote:
+    description: >-
+      The rclone remote and folder to back up to, such as gdrive:Frigate. The
+      remote's name is the section name in rclone.conf. It needs a folder: the
+      root of a remote, such as gdrive:, is refused.
+    name: Remote
+  retention_days:
+    description: >-
+      How many days of recordings the remote keeps, counted back from the newest
+      hour in it. Older ones go to the remote's trash once a day.
+    name: Days to keep

@@ -44,6 +44,7 @@ Everything is run from the repository root; the site's own scripts live in
 | Develop the site       | `npm --prefix docs run dev`                                                    | See `docs/README.md`                                                 |
 | Test qBittorrent's VPN | `./.github/scripts/test-qbittorrent-wireguard.sh <image>`                      | After building the image; runs in CI as `Test the WireGuard tunnel`  |
 | Test ClamAV's clamd    | `./.github/scripts/test-clamav.sh <image>`                                     | After building the image; runs in CI as `Test clamd`                 |
+| Test Frigate Backup    | `./.github/scripts/test-frigate-backup.sh <image>`                             | After building the image; runs in CI as `Test the backup`            |
 
 Building and booting an application image is the other thing worth running by
 hand, and it has its own step under Adding an application.
@@ -118,6 +119,7 @@ The shared rule is the Conventions bullet above; what it looks like here:
 | `Release Please`        | `push`, `schedule`, `workflow_dispatch`                 | `release-please.yaml`        |
 | `Renovate command`      | `issue_comment`                                         | `renovate-command.yaml`      |
 | `Test ClamAV`           | `push`, `pull_request`                                  | `test-clamav.yaml`           |
+| `Test Frigate Backup`   | `push`, `pull_request`                                  | `test-frigate-backup.yaml`   |
 | `Test qBittorrent`      | `push`, `pull_request`                                  | `test-qbittorrent.yaml`      |
 | `Upstream changelog`    | `pull_request`                                          | `upstream-changelog.yaml`    |
 
