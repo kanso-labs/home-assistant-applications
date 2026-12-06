@@ -43,4 +43,4 @@ schema:
   log_level: list(trace|debug|info|notice|warning|error|fatal)
 slug: frigate-backup
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/frigate-backup'
-version: '0.2.2' # x-release-please-version
+version: '0.3.0' # x-release-please-version
