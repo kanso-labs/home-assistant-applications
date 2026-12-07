@@ -843,6 +843,34 @@ class Backup:
         for camera in sorted(recording):
             since.setdefault(camera, now.isoformat())
 
+    def frigate_tracks(self, hour, camera):
+        """Whether Frigate's database holds recordings of one camera's hour:
+        True or False, or None when Frigate could not say.
+
+        Frigate's files can outlive its database. After a crash or a database
+        reset, an hour's segments can stay on disk while Frigate knows nothing
+        of them, and it answers 400 to a clip of that hour, every time. Its
+        segments are then all that can be backed up. The second at each end is
+        left out, so the segments either side of the hour do not count.
+        """
+        start = int(hour.timestamp()) + 1
+        end = int((hour + HOUR).timestamp()) - 1
+        url = (
+            f'{self.settings.frigate_url}/api/{urllib.parse.quote(camera)}'
+            f'/recordings?after={start}&before={end}'
+        )
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                recordings = json.loads(response.read())
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
+            self.log.debug(f'Could not ask Frigate for the recordings of {camera}: {error}')
+            return None
+        if not isinstance(recordings, list):
+            return None
+        return bool(recordings)
+
     def selected(self, camera):
         if camera == RESERVED_CAMERA:
             if camera not in self.warned:
@@ -1642,9 +1670,18 @@ class Backup:
             except Stopped:
                 raise
             except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
+                streamed = True
+                if isinstance(error, BackupError) and self.untracked_hour(
+                    hour, camera, entry, now, failed
+                ):
+                    self.save()
+                    self.beat()
+                    self.copy_open_hours(
+                        now, clock() if clock else now, first, copy_failed, failed, clock
+                    )
+                    continue
                 if not isinstance(error, BackupError):
                     videos[key] = f'{type(error).__name__}: {error}'
-                streamed = True
                 attempts = entry.get('attempts', 0) + 1
                 delay = min(RETRY_FIRST * 2 ** (attempts - 1), RETRY_MAX)
                 entry['attempts'] = attempts
@@ -1689,6 +1726,7 @@ class Backup:
                 # downtime does not hold the near-real-time copies back.
                 self.copy_open_hours(now, clock() if clock else now, first, copy_failed, failed, clock)
 
+        self.recheck_backfill_failures(now)
         self.prune_video_trouble(now)
 
         # Step 3: once a day, what is past the retention.
@@ -1725,6 +1763,35 @@ class Backup:
             and e['status'] not in ('pending', 'uploaded')
         ]:
             del hours_state[key]
+
+    def untracked_hour(self, hour, camera, entry, now, failed):
+        """Deals with an hour of the live backup whose video failed because
+        Frigate no longer tracks it, and returns True when it is dealt with.
+
+        Frigate can lose an hour it still has files of, as after a crash or a
+        database reset, and then never makes its video. Asking it again would
+        fail every time, so the hour's segments go up, if they are not there
+        already, and stay until the retention deletes them. Nothing failed:
+        they are all of the hour there is.
+        """
+        if entry['status'] != 'pending' or self.frigate_tracks(hour, camera) is not False:
+            return False
+        key = f'{camera} {hour_id(hour)}'
+        try:
+            copied = self.copy_segments(hour, camera, now)
+        except Stopped:
+            raise
+        except Exception as error:  # noqa: BLE001
+            failed(f'Copying the segments of {key}', error, footage=True)
+            return False
+        entry.clear()
+        entry['status'] = 'untracked'
+        self.log.info(
+            f'Frigate no longer tracks {key}, so no video can be made of it; its {copied} '
+            f'segment(s) stay in {self.segments_path(hour, camera)} until the retention '
+            'deletes them'
+        )
+        return True
 
     def prune_video_trouble(self, now):
         """Forgets the hours the video notification no longer needs to name.
@@ -1851,6 +1918,9 @@ class Backup:
             'done': 0,
             'failed': [],
             'queue': queue,
+            # Hours that Frigate no longer tracks are told apart from failures
+            # from the start; see recheck_backfill_failures.
+            'rechecked': True,
             'skipped': {},
             'started_at': now.isoformat(),
             'status': 'running',
@@ -1932,9 +2002,58 @@ class Backup:
                 f'The backfill is finished: {progress["done"]} hour(s) uploaded, '
                 f'{len(progress.get("thinned") or [])} uploaded in part, '
                 f'{sum(progress["skipped"].values())} skipped, {backfill_failed(progress)} '
-                'failed'
+                f'failed, {len(progress.get("untracked") or [])} that Frigate no longer '
+                'tracks sent as segments'
             )
             self._announce_backfill(progress)
+
+    def recheck_backfill_failures(self, now):
+        """Takes out of the backfill's failures the hours Frigate no longer
+        tracks, which version 0.3.0 counted as failures.
+
+        It tried their videos, which Frigate can never make, and then sent
+        their segments, which was right, but it named them in the notification
+        about hourly videos until the retention passed them. They are moved to
+        the hours Frigate no longer tracks, and the notification goes with
+        them. An hour Frigate does track stays: its video really failed. So
+        does one whose files are gone too, since Frigate deleting an hour also
+        leaves it with no recordings of it, and says nothing about why. Done
+        once, after Frigate has answered for every hour, even once the backfill
+        is finished, which is when it matters most.
+        """
+        progress = self.state.get('backfill')
+        if not progress or progress.get('rechecked'):
+            return
+        videos = self.state.setdefault('video_trouble', {})
+        moved = []
+        for key in list(progress['failed']):
+            camera, text = key.rsplit(' ', 1)
+            hour = parse_hour(text)
+            if not self.local_segments(hour, camera, now):
+                continue
+            tracked = self.frigate_tracks(hour, camera)
+            if tracked is None:
+                # Asked again next cycle; what was moved stays moved.
+                break
+            if tracked:
+                continue
+            progress['failed'].remove(key)
+            progress.setdefault('untracked', []).append(key)
+            if videos.get(key) == BACKFILL_FAILED:
+                del videos[key]
+            moved.append(key)
+        else:
+            progress['rechecked'] = True
+        if moved:
+            self.log.info(
+                f'Frigate no longer tracks {len(moved)} hour(s) the backfill counted as '
+                f'failed, so they are no failure: {", ".join(moved)}'
+            )
+            if progress.get('notified'):
+                # Its notification named them as failed, so it is raised
+                # again, in place, with them where they belong.
+                progress['notified'] = False
+        self.save()
 
     @staticmethod
     def _backfill_forget(progress):
@@ -2042,7 +2161,17 @@ class Backup:
         # nothing about making videos.
         thinned = False
         attempts = progress.get('attempts', 0)
+        # Set when Frigate no longer tracks the hour, so no video can be made
+        # of it, which says nothing about making videos either.
+        untracked = False
         if self.settings.consolidate and attempts < BACKFILL_ATTEMPTS:
+            untracked = self.frigate_tracks(hour, camera) is False
+            if untracked:
+                self.log.info(
+                    f'Backfill: Frigate no longer tracks {key}, whose {len(local)} '
+                    'segment(s) are still on disk, so they go up as segments'
+                )
+        if self.settings.consolidate and attempts < BACKFILL_ATTEMPTS and not untracked:
             folder, name = video_name(hour, zone)
             video_folder = join(self.settings.remote, camera, folder)
             stamped = f'{name[: -len(".mp4")]}-{hour_id(hour)}Z.mp4'
@@ -2164,6 +2293,14 @@ class Backup:
                 f'it still held went up to {self.segments_path(hour, camera)}; '
                 f'{len(progress["queue"])} hour(s) left'
             )
+        elif untracked:
+            progress.setdefault('untracked', []).append(key)
+            self._backfill_next(progress)
+            self.log.info(
+                f'Backfill: copied the {copied} segment(s) of {key}, which Frigate no '
+                f'longer tracks, to {self.segments_path(hour, camera)}; '
+                f'{len(progress["queue"])} hour(s) left'
+            )
         elif self.settings.consolidate:
             progress['failed'].append(key)
             self.state.setdefault('video_trouble', {})[key] = BACKFILL_FAILED
@@ -2199,36 +2336,38 @@ class Backup:
             if skipped.get(reason)
         ]
         message += f': {", ".join(reasons)}.' if reasons else '.'
-        if progress['failed']:
-            hours = '; '.join(
+
+        def named(keys):
+            return '; '.join(
                 f'{k.rsplit(" ", 1)[0]} at {parse_hour(k.rsplit(" ", 1)[1]):%Y-%m-%d %H}:00 UTC'
-                for k in progress['failed']
+                for k in keys
             )
+
+        if progress['failed']:
             message += (
                 f' No video could be made of {len(progress["failed"])} hour(s), whose '
                 f'10-second segments went up to {self.settings.remote}/segments instead: '
-                f'{hours}.'
+                f'{named(progress["failed"])}.'
             )
         uncopied = progress.get('uncopied') or []
         if uncopied:
-            hours = '; '.join(
-                f'{k.rsplit(" ", 1)[0]} at {parse_hour(k.rsplit(" ", 1)[1]):%Y-%m-%d %H}:00 UTC'
-                for k in uncopied
-            )
             message += (
                 f' {len(uncopied)} hour(s) could not be uploaded at all, as their segments '
-                f'failed to copy {BACKFILL_ATTEMPTS} times: {hours}.'
+                f'failed to copy {BACKFILL_ATTEMPTS} times: {named(uncopied)}.'
             )
         thinned = progress.get('thinned') or []
         if thinned:
-            hours = '; '.join(
-                f'{k.rsplit(" ", 1)[0]} at {parse_hour(k.rsplit(" ", 1)[1]):%Y-%m-%d %H}:00 UTC'
-                for k in thinned
-            )
             message += (
                 f' Frigate deleted part of {len(thinned)} hour(s) while they were going up, '
                 f'so the 10-second segments it still held of them went up to '
-                f'{self.settings.remote}/segments: {hours}.'
+                f'{self.settings.remote}/segments: {named(thinned)}.'
+            )
+        untracked = progress.get('untracked') or []
+        if untracked:
+            message += (
+                f' Frigate no longer tracks {len(untracked)} hour(s) whose files were still '
+                'on its disk, so no video can be made of them, and their 10-second segments '
+                f'went up to {self.settings.remote}/segments: {named(untracked)}.'
             )
         if not progress['failed'] and not uncopied:
             message += ' None failed.'
@@ -2261,6 +2400,7 @@ class Backup:
                 'backfill_hours_left': None,
                 'backfill_hours_skipped': None,
                 'backfill_hours_thinned': None,
+                'backfill_hours_untracked': None,
                 'backfill_status': status,
             }
         status = progress['status']
@@ -2272,6 +2412,7 @@ class Backup:
             'backfill_hours_left': len(progress['queue']),
             'backfill_hours_skipped': sum(progress['skipped'].values()),
             'backfill_hours_thinned': len(progress.get('thinned') or []),
+            'backfill_hours_untracked': len(progress.get('untracked') or []),
             'backfill_status': status,
         }
 

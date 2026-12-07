@@ -27,6 +27,7 @@ import threading
 import time
 import unittest
 import unittest.mock
+import urllib.parse
 import zoneinfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -128,11 +129,29 @@ class FrigateHandler(Quiet):
                 return self.reply(503, b'{}')
             cameras = {name: frigate.configs.get(name, {}) for name in frigate.cameras}
             return self.reply(200, json.dumps({'cameras': cameras}).encode())
-        parts = self.path.split('/')
+        path, _, query = self.path.partition('?')
+        parts = path.split('/')
+        # /api/<camera>/recordings?after=<start>&before=<end>
+        if len(parts) == 4 and parts[-1] == 'recordings':
+            if frigate.mode == 'down':
+                return self.reply(503, b'{}')
+            camera = parts[2]
+            after = int(urllib.parse.parse_qs(query)['after'][0])
+            hour = fb.floor_hour(dt.datetime.fromtimestamp(after, UTC))
+            frigate.asked.append((camera, fb.hour_id(hour)))
+            seconds, _ = frigate.clip_for(camera, int(hour.timestamp()))
+            tracked = seconds and (camera, fb.hour_id(hour)) not in frigate.untracked
+            body = [{'id': f'{after}.0-abcdef', 'start_time': after}] if tracked else []
+            return self.reply(200, json.dumps(body).encode())
         # /api/<camera>/start/<start>/end/<end>/clip.mp4
         if len(parts) == 8 and parts[-1] == 'clip.mp4':
             camera, start = parts[2], int(float(parts[4]))
             frigate.requests.append((camera, start))
+            hour = fb.hour_id(dt.datetime.fromtimestamp(start, UTC))
+            if (camera, hour) in frigate.untracked:
+                # Files on disk that Frigate's database does not know.
+                body = b'{"success":false,"message":"No recordings found for the specified time range"}'
+                return self.reply(400, body)
             if frigate.mode == 'fail':
                 # An error that happens to carry a secret, which must not
                 # come out the other end.
@@ -167,6 +186,10 @@ class FakeFrigate(Server):
         self.configs = {}
         self.cut = set()
         self.requests = []
+        # The hours, as (camera, hour_id), whose files Frigate's database no
+        # longer knows, and those its recordings were asked for.
+        self.untracked = set()
+        self.asked = []
         super().__init__(FrigateHandler)
 
     def clip_for(self, camera, start):
@@ -497,6 +520,25 @@ class FailedClip(BackupTest):
         self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:12:00')), [])
         self.assertTrue(os.path.exists(self.video(thirteen)))
         self.assertEqual(self.remote_segments(thirteen), [])
+
+    def test_an_hour_frigate_no_longer_tracks_goes_up_as_segments(self):
+        # Met for the first time after the application was down, so it goes
+        # straight into its video, which Frigate cannot make: it has the
+        # files, but its database lost them.
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 3)
+        self.frigate.untracked.add(('front_door', '2026-12-06T13'))
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertEqual(len(self.remote_segments(thirteen)), 3)
+        self.assertFalse(os.path.exists(self.video(thirteen)))
+        self.assertIn('Frigate no longer tracks front_door 2026-12-06T13', self.output.getvalue())
+        self.assertEqual(self.state()['hours'].get('front_door 2026-12-06T13'), {'status': 'untracked'})
+        # Nothing failed, so nothing is raised, and it is not tried again.
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:12:00')), [])
+        self.assertEqual(len(self.frigate.requests), 1)
+        self.assertEqual(self.supervisor.posts('/core/api/services/persistent_notification/create'), [])
+        self.assertIsNone(self.sensor()['attributes']['last_error'])
+        self.assertEqual(len(self.remote_segments(thirteen)), 3)
 
     def test_a_clip_shorter_than_its_segments_is_refused(self):
         thirteen = at('2026-12-06T13:00:00')
@@ -2327,6 +2369,104 @@ class Backfill(BackupTest):
         self.backup(retention_days=1).run_cycle(at('2026-12-07T21:30:00'))
         self.assertFalse(os.path.exists(self.video(at('2026-12-05T20:00:00'))))
 
+    def videos(self):
+        return [
+            body for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
+            if body['notification_id'] == fb.VIDEO_NOTIFICATION_ID
+        ]
+
+    def test_an_hour_frigate_no_longer_tracks_goes_up_as_segments_at_once(self):
+        self.frigate.untracked.add(('front_door', '2026-12-06T09'))
+        self.assertEqual(self.backup().run_cycle(self.START), [])
+        # No video is tried, and its segments go up in the same cycle.
+        self.assertEqual(self.requested(), [])
+        self.assertEqual(len(self.remote_segments(at('2026-12-06T09:00:00'))), 3)
+        self.assertEqual(self.progress()['untracked'], ['front_door 2026-12-06T09'])
+        self.assertEqual(self.progress()['failed'], [])
+        self.assertIn(
+            'Backfill: copied the 3 segment(s) of front_door 2026-12-06T09, which Frigate '
+            'no longer tracks',
+            self.output.getvalue(),
+        )
+        self.backup().run_cycle(at('2026-12-06T13:07:00'))
+        self.backup().run_cycle(at('2026-12-06T13:09:00'))
+        self.assertEqual(self.progress()['status'], 'finished')
+        self.assertEqual(self.videos(), [])
+        attributes = self.sensor()['attributes']
+        self.assertEqual(attributes['backfill_hours_untracked'], 1)
+        self.assertEqual(attributes['backfill_hours_failed'], 0)
+        message = self.finished()[0]['message']
+        self.assertIn('2 hour(s) went up', message)
+        self.assertIn(
+            'Frigate no longer tracks 1 hour(s) whose files were still on its disk', message
+        )
+        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertIn('None failed.', message)
+
+    def as_left_by_0_3_0(self, hours=('09', '10')):
+        """A finished backfill as version 0.3.0 left it: `hours` in its
+        failures, and named in the notification about hourly videos."""
+        for minute in ('13:05', '13:07', '13:09'):
+            self.backup().run_cycle(at(f'2026-12-06T{minute}:00'))
+        path = os.path.join(self.data, 'state.json')
+        state = self.state()
+        progress = state['backfill']
+        self.assertEqual(progress['status'], 'finished')
+        failed = [f'front_door 2026-12-06T{hour}' for hour in hours]
+        progress.pop('rechecked')
+        progress.update(done=3 - len(failed), failed=failed, notified=True)
+        state['video_trouble'] = {key: fb.BACKFILL_FAILED for key in failed}
+        state['videos_notified'] = True
+        with open(path, 'w', encoding='utf-8') as file:
+            json.dump(state, file)
+        self.supervisor.calls.clear()
+        self.frigate.asked.clear()
+
+    def test_after_the_update_hours_frigate_no_longer_tracks_are_no_failure(self):
+        self.as_left_by_0_3_0(('09', '10', '11'))
+        self.frigate.untracked.add(('front_door', '2026-12-06T09'))
+        # Frigate has since deleted 11:00, files and all, so nothing says why
+        # its video failed.
+        shutil.rmtree(os.path.join(self.recordings, '2026-12-06', '11'))
+        self.backup().run_cycle(at('2026-12-06T13:11:00'))
+        progress = self.progress()
+        self.assertEqual(progress['untracked'], ['front_door 2026-12-06T09'])
+        # 10:00 is one Frigate does hold: its video really failed.
+        self.assertEqual(progress['failed'], ['front_door 2026-12-06T10', 'front_door 2026-12-06T11'])
+        self.assertEqual(
+            self.state()['video_trouble'],
+            {f'front_door 2026-12-06T{hour}': fb.BACKFILL_FAILED for hour in ('10', '11')},
+        )
+        self.assertNotIn('09:00', self.videos()[-1]['message'])
+        self.assertIn('front_door at 2026-12-06 10:00 UTC', self.videos()[-1]['message'])
+        # The backfill's notification is raised again, in place, as it is now.
+        message = self.finished()[-1]['message']
+        self.assertIn('No video could be made of 2 hour(s)', message)
+        self.assertIn('Frigate no longer tracks 1 hour(s)', message)
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_untracked'], 1)
+        self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 2)
+        # Done once.
+        asked = len(self.frigate.asked)
+        self.backup().run_cycle(at('2026-12-06T13:13:00'))
+        self.assertEqual(len(self.frigate.asked), asked)
+        self.assertEqual(len(self.finished()), 1)
+
+    def test_after_the_update_the_video_notification_clears_by_itself(self):
+        self.as_left_by_0_3_0()
+        self.frigate.untracked |= {('front_door', '2026-12-06T09'), ('front_door', '2026-12-06T10')}
+        # Frigate cannot answer at first, so nothing moves yet.
+        self.frigate.mode = 'down'
+        self.backup().run_cycle(at('2026-12-06T13:11:00'))
+        self.assertEqual(len(self.progress()['failed']), 2)
+        self.assertNotIn('rechecked', self.progress())
+        self.frigate.mode = 'ok'
+        self.backup().run_cycle(at('2026-12-06T13:13:00'))
+        self.assertEqual(self.progress()['failed'], [])
+        self.assertEqual(self.state()['video_trouble'], {})
+        dismissed = self.supervisor.posts('/core/api/services/persistent_notification/dismiss')
+        self.assertEqual(dismissed, [{'notification_id': fb.VIDEO_NOTIFICATION_ID}])
+        self.assertIn('None failed.', self.finished()[-1]['message'])
+
     def test_the_sensor_attributes(self):
         self.backup(backfill=False).run_cycle(self.START)
         self.assertEqual(
@@ -2337,6 +2477,7 @@ class Backfill(BackupTest):
                 'backfill_hours_left': None,
                 'backfill_hours_skipped': None,
                 'backfill_hours_thinned': None,
+                'backfill_hours_untracked': None,
                 'backfill_status': 'off',
             },
         )
