@@ -120,101 +120,235 @@ BACKFILL_SKIPS = ('in_remote', 'deleted', 'expired', 'unselected')
 # The notifications, in each language they are written in. Home Assistant shows
 # a persistent notification exactly as it was sent, so they are written in the
 # language Home Assistant is set to, and in English for any other. The log stays
-# in English. Each language has every key the English has.
+# in English. Each language has every key the English has, and adding one is
+# adding its texts here.
+#
+# A text that carries a count has a whole sentence for each form, 'one' for a
+# count of 1 and 'other' for any other, since the words around a count change
+# with it. PLURAL_BY names the count a text's form follows; a text with two
+# counts has a form for each pair. 'date', 'time' and 'minutes' are strftime
+# formats for the dates and times the notifications name.
 NOTIFICATIONS = {
     'en': {
+        'date': '%Y-%m-%d',
+        'time': '%H:00',
+        'minutes': '%H:%M',
+        'when': '{date} {time}',
+        'utc': '{time} UTC',
         'failing_title': 'Frigate Backup is failing',
         'failing': (
             'Recordings have not reached {remote} since {since}. '
             'The last error was: {error}'
         ),
         'videos_title': 'Frigate Backup is not making hourly videos',
-        'videos': (
-            'No hourly video could be made for {hours}. Their 10-second segments are '
-            'safe in {remote}/segments, and stay there until the retention deletes them. '
-            'The application log says why.'
-        ),
-        'hour': '{camera} at {date} {time} UTC',
+        'videos': {
+            'one': (
+                'No hourly video could be made for {hours}. Its 10-second segments are '
+                'safe in {remote}/segments, and stay there until the retention deletes '
+                'them. The application log says why.'
+            ),
+            'other': (
+                'No hourly video could be made for {hours}. Their 10-second segments are '
+                'safe in {remote}/segments, and stay there until the retention deletes '
+                'them. The application log says why.'
+            ),
+        },
+        'hour': '{camera} at {when}',
         'hour_why': '{hour} ({why})',
         GAVE_UP: GAVE_UP,
         BACKFILL_FAILED: BACKFILL_FAILED,
         'backfill_title': 'Frigate Backup finished the backfill',
         'backfill': (
             'Frigate Backup has finished backing up the recordings Frigate held from '
-            'before {date} {time} UTC. {done} hour(s) went up to {remote}, and {skipped} '
-            'were skipped'
+            'before {when}.'
         ),
-        'in_remote': 'already in the remote',
-        'deleted': 'deleted by Frigate before they could be uploaded',
-        'expired': 'past the retention',
-        'unselected': 'of cameras no longer backed up',
-        'backfill_failed': (
-            ' No video could be made of {count} hour(s), whose 10-second segments went '
-            'up to {remote}/segments instead: {hours}.'
-        ),
-        'backfill_uncopied': (
-            ' {count} hour(s) could not be uploaded at all, as their segments failed to '
-            'copy {attempts} times: {hours}.'
-        ),
-        'backfill_thinned': (
-            ' Frigate deleted part of {count} hour(s) while they were going up, so the '
-            '10-second segments it still held of them went up to {remote}/segments: '
-            '{hours}.'
-        ),
-        'backfill_untracked': (
-            ' Frigate no longer tracks {count} hour(s) whose files were still on its '
-            'disk, so no video can be made of them, and their 10-second segments went up '
-            'to {remote}/segments: {hours}.'
-        ),
-        'backfill_none_failed': ' None failed.',
+        'backfill_sent': {
+            ('one', 'one'): '{done} hour went up to {remote}, and {skipped} was skipped',
+            ('one', 'other'): '{done} hour went up to {remote}, and {skipped} were skipped',
+            ('other', 'one'): '{done} hours went up to {remote}, and {skipped} was skipped',
+            ('other', 'other'): (
+                '{done} hours went up to {remote}, and {skipped} were skipped'
+            ),
+        },
+        'in_remote': {
+            'one': '{count} already in the remote',
+            'other': '{count} already in the remote',
+        },
+        'deleted': {
+            'one': '{count} deleted by Frigate before it could be uploaded',
+            'other': '{count} deleted by Frigate before they could be uploaded',
+        },
+        'expired': {
+            'one': '{count} past the retention',
+            'other': '{count} past the retention',
+        },
+        'unselected': {
+            'one': '{count} of a camera no longer backed up',
+            'other': '{count} of cameras no longer backed up',
+        },
+        'backfill_failed': {
+            'one': (
+                'No video could be made of {count} hour, whose 10-second segments went '
+                'up to {remote}/segments instead: {hours}.'
+            ),
+            'other': (
+                'No video could be made of {count} hours, whose 10-second segments went '
+                'up to {remote}/segments instead: {hours}.'
+            ),
+        },
+        'backfill_uncopied': {
+            'one': (
+                '{count} hour could not be uploaded at all, as its segments failed to '
+                'copy {attempts} times: {hours}.'
+            ),
+            'other': (
+                '{count} hours could not be uploaded at all, as their segments failed to '
+                'copy {attempts} times: {hours}.'
+            ),
+        },
+        'backfill_thinned': {
+            'one': (
+                'Frigate deleted part of {count} hour while it was going up, so the '
+                '10-second segments it still held of it went up to {remote}/segments: '
+                '{hours}.'
+            ),
+            'other': (
+                'Frigate deleted part of {count} hours while they were going up, so the '
+                '10-second segments it still held of them went up to {remote}/segments: '
+                '{hours}.'
+            ),
+        },
+        'backfill_untracked': {
+            'one': (
+                'Frigate no longer tracks {count} hour whose files were still on its '
+                'disk, so no video can be made of it, and its 10-second segments went up '
+                'to {remote}/segments: {hours}.'
+            ),
+            'other': (
+                'Frigate no longer tracks {count} hours whose files were still on its '
+                'disk, so no video can be made of them, and their 10-second segments went '
+                'up to {remote}/segments: {hours}.'
+            ),
+        },
+        'backfill_none_failed': 'None failed.',
     },
     'pt-BR': {
+        'date': '%d/%m/%Y',
+        'time': '%Hh',
+        'minutes': '%H:%M',
+        'when': '{date} às {time}',
+        'utc': '{time} UTC',
         'failing_title': 'O Frigate Backup está falhando',
-        'failing': (
-            'As gravações não chegam a {remote} desde {since}. '
-            'O último erro foi: {error}'
-        ),
-        'videos_title': 'O Frigate Backup não está criando os vídeos por hora',
-        'videos': (
-            'Não foi possível criar o vídeo por hora de {hours}. Os segmentos de 10 '
-            'segundos estão seguros em {remote}/segments e ficam lá até a retenção '
-            'apagá-los. O log do aplicativo diz o motivo.'
-        ),
-        'hour': '{camera} em {date} às {time} UTC',
+        'failing': 'Nenhuma gravação chegou a {remote} desde {since}. Último erro: {error}',
+        'videos_title': 'O Frigate Backup não está gerando os vídeos de cada hora',
+        'videos': {
+            'one': (
+                'Não foi possível gerar o vídeo de {hours}. Os segmentos de 10 segundos '
+                'estão guardados em {remote}/segments até a retenção apagá-los. O motivo '
+                'está no log do aplicativo.'
+            ),
+            'other': (
+                'Não foi possível gerar os vídeos de {hours}. Os segmentos de 10 segundos '
+                'estão guardados em {remote}/segments até a retenção apagá-los. O motivo '
+                'está no log do aplicativo.'
+            ),
+        },
+        'hour': '{camera} em {when}',
         'hour_why': '{hour} ({why})',
         GAVE_UP: 'tentativas encerradas um dia depois do fim da hora',
-        BACKFILL_FAILED: 'a cópia das gravações anteriores não conseguiu criar o vídeo',
+        BACKFILL_FAILED: 'a cópia das gravações anteriores não conseguiu gerar o vídeo',
         'backfill_title': 'O Frigate Backup terminou de copiar as gravações anteriores',
         'backfill': (
             'O Frigate Backup terminou de copiar as gravações que o Frigate tinha de '
-            'antes de {date} às {time} UTC. {done} hora(s) foram para {remote}, e '
-            '{skipped} foram ignoradas'
+            'antes de {when}.'
         ),
-        'in_remote': 'já estavam no remoto',
-        'deleted': 'apagadas pelo Frigate antes de serem enviadas',
-        'expired': 'já tinham passado da retenção',
-        'unselected': 'de câmeras que não são mais copiadas',
-        'backfill_failed': (
-            ' Não foi possível criar o vídeo de {count} hora(s), e os segmentos de 10 '
-            'segundos delas foram para {remote}/segments no lugar: {hours}.'
-        ),
-        'backfill_uncopied': (
-            ' Não foi possível enviar {count} hora(s), porque a cópia dos segmentos '
-            'falhou {attempts} vezes: {hours}.'
-        ),
-        'backfill_thinned': (
-            ' O Frigate apagou parte de {count} hora(s) enquanto elas eram enviadas, '
-            'então os segmentos de 10 segundos que restavam delas foram para '
-            '{remote}/segments: {hours}.'
-        ),
-        'backfill_untracked': (
-            ' O Frigate não tem mais registro de {count} hora(s) cujos arquivos ainda '
-            'estavam no disco dele, então não é possível criar vídeos delas, e os '
-            'segmentos de 10 segundos foram para {remote}/segments: {hours}.'
-        ),
-        'backfill_none_failed': ' Nenhuma falhou.',
+        'backfill_sent': {
+            ('one', 'one'): '{done} hora foi enviada para {remote}, e {skipped} foi pulada',
+            ('one', 'other'): (
+                '{done} hora foi enviada para {remote}, e {skipped} foram puladas'
+            ),
+            ('other', 'one'): (
+                '{done} horas foram enviadas para {remote}, e {skipped} foi pulada'
+            ),
+            ('other', 'other'): (
+                '{done} horas foram enviadas para {remote}, e {skipped} foram puladas'
+            ),
+        },
+        'in_remote': {
+            'one': '{count} já estava no destino',
+            'other': '{count} já estavam no destino',
+        },
+        'deleted': {
+            'one': '{count} apagada pelo Frigate antes de ser enviada',
+            'other': '{count} apagadas pelo Frigate antes de serem enviadas',
+        },
+        'expired': {
+            'one': '{count} já tinha passado da retenção',
+            'other': '{count} já tinham passado da retenção',
+        },
+        'unselected': {
+            'one': '{count} de uma câmera que não é mais copiada',
+            'other': '{count} de câmeras que não são mais copiadas',
+        },
+        'backfill_failed': {
+            'one': (
+                'Não foi possível gerar o vídeo de {count} hora. No lugar dele, os '
+                'segmentos de 10 segundos foram enviados para {remote}/segments: {hours}.'
+            ),
+            'other': (
+                'Não foi possível gerar o vídeo de {count} horas. No lugar deles, os '
+                'segmentos de 10 segundos foram enviados para {remote}/segments: {hours}.'
+            ),
+        },
+        'backfill_uncopied': {
+            'one': (
+                'Não foi possível enviar {count} hora, porque a cópia dos segmentos '
+                'falhou {attempts} vezes: {hours}.'
+            ),
+            'other': (
+                'Não foi possível enviar {count} horas, porque a cópia dos segmentos '
+                'falhou {attempts} vezes: {hours}.'
+            ),
+        },
+        'backfill_thinned': {
+            'one': (
+                'O Frigate apagou parte de {count} hora enquanto ela era enviada, então '
+                'os segmentos de 10 segundos que restavam foram enviados para '
+                '{remote}/segments: {hours}.'
+            ),
+            'other': (
+                'O Frigate apagou parte de {count} horas enquanto elas eram enviadas, '
+                'então os segmentos de 10 segundos que restavam foram enviados para '
+                '{remote}/segments: {hours}.'
+            ),
+        },
+        'backfill_untracked': {
+            'one': (
+                'O Frigate não registra mais {count} hora cujos arquivos ainda estavam '
+                'no disco. Como não dá para gerar o vídeo dela, os segmentos de 10 '
+                'segundos foram enviados para {remote}/segments: {hours}.'
+            ),
+            'other': (
+                'O Frigate não registra mais {count} horas cujos arquivos ainda estavam '
+                'no disco. Como não dá para gerar o vídeo delas, os segmentos de 10 '
+                'segundos foram enviados para {remote}/segments: {hours}.'
+            ),
+        },
+        'backfill_none_failed': 'Nenhuma falhou.',
     },
 }
+# The count each text with forms follows, when it is not `count`.
+PLURAL_BY = {'backfill_sent': ('done', 'skipped')}
+
+
+def plural(count):
+    """The form a count takes: 'one' for 1, 'other' for any other count.
+
+    The rule English and Brazilian Portuguese share. A language with another
+    rule would pick its form here.
+    """
+    return 'one' if count == 1 else 'other'
+
 
 # What a call to Home Assistant can raise: no answer, an answer that is not
 # JSON, or one that breaks off part way.
@@ -746,6 +880,9 @@ class Backup:
         # asked for in a cycle, and the last one Home Assistant gave.
         self._language = None
         self.known_language = None
+        # Home Assistant's configuration, read at most once a cycle: False
+        # until it is asked for.
+        self._config = False
         self.frigate_cameras = None
         self.heartbeat = os.environ.get(
             'FRIGATE_BACKUP_HEARTBEAT', '/tmp/frigate-backup-heartbeat'
@@ -888,26 +1025,50 @@ class Backup:
     def home_assistant(self, method, path, body=None):
         return self._request(method, f'{self.settings.supervisor}/core/api/{path}', body)
 
-    def time_zone(self):
-        """Home Assistant's time zone, which names the hourly videos."""
+    def ha_config(self):
+        """Home Assistant's configuration, read at most once a cycle.
+
+        It holds both the time zone and the language, so the two share one
+        request. None when Home Assistant did not answer, and an empty
+        configuration when it answered with something that is not one.
+        """
+        if self._config is not False:
+            return self._config
+        try:
+            config = self.home_assistant('GET', 'config')
+        except HA_ERRORS as error:
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
+            self.log.debug(f'Could not read the configuration of Home Assistant: {error}')
+            config = None
+        else:
+            if not isinstance(config, dict):
+                config = {}
+        self._config = config
+        return config
+
+    def time_zone(self, quiet=False):
+        """Home Assistant's time zone, which names the hourly videos.
+
+        `quiet` leaves out the warnings, for a notification that only falls
+        back to UTC without one.
+        """
         if self.zone:
             return self.zone
-        names = [self.settings.timezone]
-        try:
-            names.insert(0, self.home_assistant('GET', 'config').get('time_zone'))
-        except (*HA_ERRORS, AttributeError) as error:
-            self.log.debug(f'Could not read the time zone from Home Assistant: {error}')
+        names = [(self.ha_config() or {}).get('time_zone'), self.settings.timezone]
         for name in names:
-            if not name:
+            if not name or not isinstance(name, str):
                 continue
             try:
                 self.zone = zoneinfo.ZoneInfo(name)
                 self.log.info(f'Naming the hourly videos in {name} time')
                 return self.zone
             except (zoneinfo.ZoneInfoNotFoundError, ValueError):
-                self.log.warning(f'Unknown time zone {name}')
+                if not quiet:
+                    self.log.warning(f'Unknown time zone {name}')
         # Not remembered, so the next cycle asks again.
-        self.log.warning('No time zone known yet, so hourly videos wait for one')
+        if not quiet:
+            self.log.warning('No time zone known yet, so hourly videos wait for one')
         return None
 
     def language(self):
@@ -917,41 +1078,61 @@ class Backup:
         Asked when the application starts, and then once a cycle, the first
         time a notification is written, so that a change of language reaches
         the next notification without a restart. When Home Assistant does not
-        answer, the last language it gave is kept.
+        answer, the last language it gave is kept. An answer that names no
+        language is English, as any language not written here is.
         """
         if self._language:
             return self._language
-        try:
-            answer = self.home_assistant('GET', 'config').get('language')
-        except (*HA_ERRORS, AttributeError) as error:
-            if isinstance(error, urllib.error.HTTPError):
-                error.close()
-            self.log.debug(f'Could not read the language from Home Assistant: {error}')
-            answer = None
-        if answer is None:
+        config = self.ha_config()
+        if config is None:
             language = self.known_language or 'en'
         else:
+            answer = config.get('language')
             # Any other language, Portugal's Portuguese included, gets English.
             language = next(
                 (name for name in NOTIFICATIONS if name.lower() == str(answer).lower()), 'en'
             )
             if language != self.known_language:
-                self.log.info(
-                    f'Writing the notifications in {language}, for Home Assistant\'s {answer}'
+                named = (
+                    f"Home Assistant's {answer}" if answer else 'Home Assistant, which named none'
                 )
+                self.log.info(f'Writing the notifications in {language}, for {named}')
             self.known_language = language
         self._language = language
         return language
 
     def text(self, key, **values):
-        """One piece of a notification, in the language it is written in."""
-        return NOTIFICATIONS[self.language()][key].format(**values)
+        """One piece of a notification, in the language it is written in.
+
+        A text with a singular and a plural takes the form its count asks
+        for: `count`, or the counts PLURAL_BY names for it.
+        """
+        text = NOTIFICATIONS[self.language()][key]
+        if isinstance(text, dict):
+            forms = tuple(plural(values[name]) for name in PLURAL_BY.get(key, ('count',)))
+            text = text[forms if len(forms) > 1 else forms[0]]
+        return text.format(**values)
+
+    def when(self, moment, minutes=False):
+        """A date and time as a notification names it, in Home Assistant's time
+        zone and the way its language writes them, or in UTC, said so, while no
+        zone is known.
+
+        An hour is named by its hour alone, unless the zone is not a whole
+        number of hours from UTC; `minutes` names a moment to the minute.
+        """
+        texts = NOTIFICATIONS[self.language()]
+        zone = self.time_zone(quiet=True)
+        local = moment.astimezone(zone or UTC)
+        time = local.strftime(texts['minutes' if minutes or local.minute else 'time'])
+        if zone is None:
+            time = self.text('utc', time=time)
+        return self.text('when', date=local.strftime(texts['date']), time=time)
 
     def hour_text(self, key):
         """An hour as a notification names it, by its state key."""
         camera, text = key.rsplit(' ', 1)
-        hour = parse_hour(text)
-        return self.text('hour', camera=camera, date=f'{hour:%Y-%m-%d}', time=f'{hour:%H}:00')
+        return self.text('hour', camera=camera, when=self.when(parse_hour(text)))
 
     def load_frigate_cameras(self, now):
         url = f'{self.settings.frigate_url}/api/config'
@@ -1732,6 +1913,7 @@ class Backup:
         """
         # Asked again this cycle, when a notification is written.
         self._language = None
+        self._config = False
         if self.started_at is None:
             self.started_at = now
             self.language()
@@ -1901,12 +2083,17 @@ class Backup:
                 # downtime does not hold the near-real-time copies back.
                 self.copy_open_hours(now, clock() if clock else now, first, copy_failed, failed, clock)
 
-        self.recheck_backfill_failures(now)
-        progress = self.state.get('backfill')
-        if progress and progress['status'] == 'finished':
-            # Whether the backfill option is on or not, so that one corrected
-            # by recheck_backfill_failures does not wait for it.
-            self._announce_backfill(progress)
+        try:
+            self.recheck_backfill_failures(now)
+            progress = self.state.get('backfill')
+            if progress and progress['status'] == 'finished':
+                # Whether the backfill option is on or not, so that one
+                # corrected by recheck_backfill_failures does not wait for it.
+                self._announce_backfill(progress)
+        except Stopped:
+            raise
+        except Exception as error:  # noqa: BLE001 - the live backup goes on regardless
+            failed('Announcing the finished backfill', error)
         self.prune_video_trouble(now)
 
         # Step 3: once a day, what is past the retention.
@@ -2509,17 +2696,18 @@ class Backup:
         if progress.get('notified'):
             return
         skipped = progress['skipped']
-        before = parse_hour(progress['before'])
         remote = self.settings.remote
-        message = self.text(
-            'backfill', date=f'{before:%Y-%m-%d}', time=f'{before:%H}:00',
-            done=progress['done'], remote=remote, skipped=sum(skipped.values()),
-        )
         reasons = [
-            f'{skipped[reason]} {self.text(reason)}' for reason in BACKFILL_SKIPS
+            self.text(reason, count=skipped[reason]) for reason in BACKFILL_SKIPS
             if skipped.get(reason)
         ]
-        message += f': {", ".join(reasons)}.' if reasons else '.'
+        sentences = [
+            self.text('backfill', when=self.when(parse_hour(progress['before']))),
+            self.text(
+                'backfill_sent', done=progress['done'], remote=remote,
+                skipped=sum(skipped.values()),
+            ) + (f': {", ".join(reasons)}.' if reasons else '.'),
+        ]
 
         def named(keys):
             return '; '.join(self.hour_text(k) for k in keys)
@@ -2533,12 +2721,13 @@ class Backup:
         }
         for part, keys in parts.items():
             if keys:
-                message += self.text(
+                sentences.append(self.text(
                     part, count=len(keys), remote=remote, attempts=BACKFILL_ATTEMPTS,
                     hours=named(keys),
-                )
+                ))
         if not progress['failed'] and not uncopied:
-            message += self.text('backfill_none_failed')
+            sentences.append(self.text('backfill_none_failed'))
+        message = ' '.join(sentences)
         try:
             self.home_assistant(
                 'POST',
@@ -2618,7 +2807,8 @@ class Backup:
                 'notified',
                 self.text('failing_title'),
                 self.text(
-                    'failing', remote=self.settings.remote, since=failing_since,
+                    'failing', remote=self.settings.remote,
+                    since=self.when(dt.datetime.fromisoformat(failing_since), minutes=True),
                     error=state.get('last_error'),
                 ),
                 'Told Home Assistant the backup is failing',
@@ -2644,7 +2834,9 @@ class Backup:
                 VIDEO_NOTIFICATION_ID,
                 'videos_notified',
                 self.text('videos_title'),
-                self.text('videos', hours=hours, remote=self.settings.remote),
+                self.text(
+                    'videos', count=len(videos), hours=hours, remote=self.settings.remote
+                ),
                 'Told Home Assistant the hourly videos are failing',
             )
         else:

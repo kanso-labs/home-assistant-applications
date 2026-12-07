@@ -281,12 +281,13 @@ three runs that failed to delete it, an hour apart, whether or not other files
 went beside it, since a delete can also fail part way for a passing reason. It
 is then left out of the runs after it, which go on to the next days, and tried
 again a week later. The run that sets it aside, and each that fails to delete it
-after that, name it in the log, and in the sensor's `last_error` unless an error
-about footage in the same cycle takes its place. The log also says how many such
-files each run leaves out. Once 100 files are left out, which most likely means
-the remote refuses every delete, each run says so too, in the same way. From
-then on, a run that can delete none of its files sets none of them aside, and
-waits for the next day rather than trying again every hour.
+after that, name it in the log, and in the sensor's `last_error` unless a later
+error in the same cycle, such as the backfill's, or one about footage, takes its
+place. The log also says how many such files each run leaves out. Once 100 files
+are left out, which most likely means the remote refuses every delete, each run
+says so too, in the same way. From then on, a run that can delete none of its
+files sets none of them aside, and waits for the next day rather than trying
+again every hour.
 
 That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
@@ -473,7 +474,15 @@ English are written so far, and any other language gets English. The language is
 read when the application starts, and again in every cycle that raises a
 notification, so a change reaches the next one without a restart. A notification
 already shown is replaced in place, in the new language. When Home Assistant
-does not answer, the last language it gave is kept.
+does not answer, the last language it gave is kept, and English is used until it
+has given one. An answer that names no language gets English.
+
+Dates and times are in Home Assistant's time zone, the one the hourly videos are
+named in, so an hour a notification names is the file you will find in the
+remote. They are written the way the language writes them, `2026-12-06 13:00` in
+English and `06/12/2026 às 13h` in Brazilian Portuguese, and to the minute where
+the minute matters, as in when the backup started failing. Until Home Assistant
+has given a time zone, they are in UTC, and say so.
 
 What the notifications quote from the log, such as the last error, stays in
 English, as the log does. The names of the bold notifications above are their
