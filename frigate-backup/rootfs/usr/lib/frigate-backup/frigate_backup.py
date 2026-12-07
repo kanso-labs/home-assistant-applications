@@ -1727,6 +1727,11 @@ class Backup:
                 self.copy_open_hours(now, clock() if clock else now, first, copy_failed, failed, clock)
 
         self.recheck_backfill_failures(now)
+        progress = self.state.get('backfill')
+        if progress and progress['status'] == 'finished':
+            # Whether the backfill option is on or not, so that one corrected
+            # by recheck_backfill_failures does not wait for it.
+            self._announce_backfill(progress)
         self.prune_video_trouble(now)
 
         # Step 3: once a day, what is past the retention.
@@ -1773,8 +1778,14 @@ class Backup:
         fail every time, so the hour's segments go up, if they are not there
         already, and stay until the retention deletes them. Nothing failed:
         they are all of the hour there is.
+
+        An hour whose files are gone too is not one: Frigate's retention
+        deletes the files and the recordings together, so Frigate holding none
+        says nothing about why its video failed, and it stays a failure.
         """
-        if entry['status'] != 'pending' or self.frigate_tracks(hour, camera) is not False:
+        if entry['status'] != 'pending' or not self.local_segments(hour, camera, now):
+            return False
+        if self.frigate_tracks(hour, camera) is not False:
             return False
         key = f'{camera} {hour_id(hour)}'
         try:
@@ -1951,7 +1962,6 @@ class Backup:
             return
         progress = self.state.get('backfill')
         if progress and progress['status'] == 'finished':
-            self._announce_backfill(progress)
             return
         waits = self._backfill_waits(now, clock, copy_failed, footage_errors)
         if waits:
@@ -2046,8 +2056,8 @@ class Backup:
             progress['rechecked'] = True
         if moved:
             self.log.info(
-                f'Frigate no longer tracks {len(moved)} hour(s) the backfill counted as '
-                f'failed, so they are no failure: {", ".join(moved)}'
+                f'Frigate no longer tracks {len(moved)} hour(s) of the backfill, which now '
+                f'count among the hours it no longer tracks: {", ".join(moved)}'
             )
             if progress.get('notified'):
                 # Its notification named them as failed, so it is raised

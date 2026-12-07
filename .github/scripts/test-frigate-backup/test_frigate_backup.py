@@ -28,6 +28,7 @@ import time
 import unittest
 import unittest.mock
 import urllib.parse
+import urllib.request
 import zoneinfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -539,6 +540,67 @@ class FailedClip(BackupTest):
         self.assertEqual(self.supervisor.posts('/core/api/services/persistent_notification/create'), [])
         self.assertIsNone(self.sensor()['attributes']['last_error'])
         self.assertEqual(len(self.remote_segments(thirteen)), 3)
+
+    def test_an_hour_frigate_deleted_while_its_video_failed_stays_a_failure(self):
+        # Its video fails for a real reason, and Frigate's own retention then
+        # deletes the hour, files and recordings together. Frigate holding no
+        # recordings of it says nothing about why the video failed.
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 3)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.frigate.mode = 'fail'
+        self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        shutil.rmtree(os.path.join(self.recordings, '2026-12-06', '13'))
+        self.backup().run_cycle(at('2026-12-06T14:20:00'))
+        self.assertEqual(self.state()['hours']['front_door 2026-12-06T13']['status'], 'pending')
+        self.assertNotIn('Frigate no longer tracks', self.output.getvalue())
+        self.backup().run_cycle(at('2026-12-07T14:20:00'))
+        self.assertIn('Gave up on the video of front_door 2026-12-06T13', self.output.getvalue())
+        created = self.supervisor.posts('/core/api/services/persistent_notification/create')
+        self.assertIn(fb.VIDEO_NOTIFICATION_ID, [c['notification_id'] for c in created])
+
+    def test_an_untracked_hour_stays_a_failure_while_frigate_cannot_say(self):
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 3)
+        self.frigate.untracked.add(('front_door', '2026-12-06T13'))
+        self.frigate.mode = 'down'
+        errors = self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        self.assertTrue(any('Frigate answered 400' in e for e in errors), errors)
+        entry = self.state()['hours']['front_door 2026-12-06T13']
+        self.assertEqual(entry['status'], 'pending')
+        self.assertEqual(entry['attempts'], 1)
+
+    def test_an_untracked_hour_stays_a_failure_when_frigate_times_out(self):
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 3)
+        self.frigate.untracked.add(('front_door', '2026-12-06T13'))
+        real = urllib.request.urlopen
+
+        def urlopen(url, *args, **kwargs):
+            if '/recordings?' in str(url):
+                raise TimeoutError('timed out')
+            return real(url, *args, **kwargs)
+
+        with unittest.mock.patch('urllib.request.urlopen', urlopen):
+            errors = self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        self.assertTrue(any('Frigate answered 400' in e for e in errors), errors)
+        entry = self.state()['hours']['front_door 2026-12-06T13']
+        self.assertEqual(entry['status'], 'pending')
+        self.assertEqual(entry['attempts'], 1)
+
+    def test_an_hour_inside_the_settle_is_not_asked_about(self):
+        # Frigate inserts a segment's row as it moves the file out of its
+        # cache, so an hour that just ended can look untracked for a moment.
+        # Neither it nor the hour being recorded is asked about yet.
+        self.minutes(at('2026-12-06T13:00:00'), 3)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.minutes(at('2026-12-06T14:00:00'), 3)
+        self.frigate.untracked |= {('front_door', '2026-12-06T13'), ('front_door', '2026-12-06T14')}
+        self.backup().run_cycle(at('2026-12-06T14:05:00'))
+        self.assertEqual(self.frigate.requests, [])
+        self.assertEqual(self.frigate.asked, [])
+        for hour in ('13', '14'):
+            self.assertEqual(self.state()['hours'][f'front_door 2026-12-06T{hour}']['status'], 'pending')
 
     def test_a_clip_shorter_than_its_segments_is_refused(self):
         thirteen = at('2026-12-06T13:00:00')
@@ -2413,7 +2475,8 @@ class Backfill(BackupTest):
         progress = state['backfill']
         self.assertEqual(progress['status'], 'finished')
         failed = [f'front_door 2026-12-06T{hour}' for hour in hours]
-        progress.pop('rechecked')
+        # Version 0.3.0 never wrote it.
+        progress.pop('rechecked', None)
         progress.update(done=3 - len(failed), failed=failed, notified=True)
         state['video_trouble'] = {key: fb.BACKFILL_FAILED for key in failed}
         state['videos_notified'] = True
@@ -2466,6 +2529,37 @@ class Backfill(BackupTest):
         dismissed = self.supervisor.posts('/core/api/services/persistent_notification/dismiss')
         self.assertEqual(dismissed, [{'notification_id': fb.VIDEO_NOTIFICATION_ID}])
         self.assertIn('None failed.', self.finished()[-1]['message'])
+
+    def test_after_the_update_an_hour_whose_files_are_gone_clears_by_retention(self):
+        self.as_left_by_0_3_0(('09',))
+        shutil.rmtree(os.path.join(self.recordings, '2026-12-06', '09'))
+        self.backup().run_cycle(at('2026-12-06T13:11:00'))
+        self.assertEqual(self.progress()['failed'], ['front_door 2026-12-06T09'])
+        self.assertIn('front_door 2026-12-06T09', self.state()['video_trouble'])
+        self.backup().run_cycle(at('2027-01-05T10:10:00'))
+        self.assertEqual(self.state()['video_trouble'], {})
+        self.assertIn(
+            {'notification_id': fb.VIDEO_NOTIFICATION_ID},
+            self.supervisor.posts('/core/api/services/persistent_notification/dismiss'),
+        )
+
+    def test_after_the_update_the_corrected_notification_does_not_wait_for_the_option(self):
+        self.as_left_by_0_3_0(('09',))
+        self.frigate.untracked.add(('front_door', '2026-12-06T09'))
+        self.backup(backfill=False).run_cycle(at('2026-12-06T13:11:00'))
+        self.assertEqual(self.progress()['untracked'], ['front_door 2026-12-06T09'])
+        message = self.finished()[-1]['message']
+        self.assertIn('Frigate no longer tracks 1 hour(s)', message)
+        self.assertIn('None failed.', message)
+        self.assertTrue(self.progress()['notified'])
+
+    def test_state_from_before_the_backfill_loads(self):
+        # Version 0.2.x wrote no backfill key at all.
+        self.backup(backfill=False).run_cycle(self.START)
+        self.assertNotIn('backfill', self.state())
+        self.assertEqual(self.backup(backfill=False).run_cycle(at('2026-12-06T13:07:00')), [])
+        self.assertNotIn('backfill', self.state())
+        self.assertEqual(self.frigate.asked, [])
 
     def test_the_sensor_attributes(self):
         self.backup(backfill=False).run_cycle(self.START)

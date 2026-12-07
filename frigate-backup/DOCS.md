@@ -330,7 +330,8 @@ hours as failed, has them counted again on the first cycle after the update, and
 the notification about hourly videos goes once no real failure is left to name.
 An hour whose files are gone from Frigate's disk too stays a failure, since
 nothing then tells why its video failed. The backfill's final notification is
-raised again, in place, with the hours counted as they now are.
+raised again, in place, with the hours counted as they now are, whether
+[`backfill`](#option-backfill) is still on or not.
 
 An hour whose video cannot be made is tried in the next cycle, and again in the
 one after. If the third attempt fails too, its segments go up to
@@ -440,17 +441,18 @@ An hourly video that fails, and is retried, shows in `last_error` alone, since
 its segments are safe in the remote. An hour that Frigate no longer tracks,
 although its files are still on its disk, is not a failure: its segments go up,
 if they are not there already, and stay until the retention deletes them, and
-the hour is not tried again. When an hour is given up on a day after it ended,
-or a video fails in a way the application does not recognize, which the log then
-shows with a traceback, it raises a second notification, **Frigate Backup is not
-making hourly videos**. It names the hours, says their 10-second segments are
-safe in the remote, and comes back every cycle like the first. An hour that
-failed in a way the application does not recognize stops being named once a
-video of that camera is made again, or once the hour is no longer being tried.
-An hour given up on stops being named about when its segments are past the
-retention. A camera stops being named when it is no longer backed up. The
-notification is dismissed when no hour is left to name, or once
-`consolidate_hourly` is turned off.
+the hour is not tried again. One whose files Frigate has deleted too stays a
+failure, since nothing then tells why its video failed. When an hour is given up
+on a day after it ended, or a video fails in a way the application does not
+recognize, which the log then shows with a traceback, it raises a second
+notification, **Frigate Backup is not making hourly videos**. It names the
+hours, says their 10-second segments are safe in the remote, and comes back
+every cycle like the first. An hour that failed in a way the application does
+not recognize stops being named once a video of that camera is made again, or
+once the hour is no longer being tried. An hour given up on stops being named
+about when its segments are past the retention. A camera stops being named when
+it is no longer backed up. The notification is dismissed when no hour is left to
+name, or once `consolidate_hourly` is turned off.
 
 `backfill_status` is `off` while the option is off and the backfill has not
 begun, `waiting` once it is on and before the first cycle that leaves it time,
