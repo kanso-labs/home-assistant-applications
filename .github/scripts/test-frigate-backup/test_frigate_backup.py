@@ -19,6 +19,7 @@ import io
 import json
 import os
 import shutil
+import string
 import struct
 import subprocess
 import sys
@@ -206,7 +207,15 @@ class SupervisorHandler(Quiet):
     def do_GET(self):
         self.server.owner.calls.append(('GET', self.path, None))
         if self.path == '/core/api/config':
-            return self.reply(200, json.dumps({'time_zone': ZONE}).encode())
+            owner = self.server.owner
+            if owner.answer is not None:
+                return self.reply(200, owner.answer)
+            if owner.language is None:
+                return self.reply(503, b'{}')
+            config = {'language': owner.language}
+            if owner.time_zone:
+                config['time_zone'] = owner.time_zone
+            return self.reply(200, json.dumps(config).encode())
         self.reply(404, b'{}')
 
     def do_POST(self):
@@ -221,6 +230,12 @@ class FakeSupervisor(Server):
     def __init__(self):
         self.calls = []
         self.headers = []
+        # Home Assistant's language, or None for a config it does not serve;
+        # its time zone, or None for one it has not set; and, when not None,
+        # the whole answer it gives instead.
+        self.language = 'en'
+        self.time_zone = ZONE
+        self.answer = None
         super().__init__(SupervisorHandler)
 
     def posts(self, path):
@@ -625,7 +640,7 @@ class FailedClip(BackupTest):
         # footage, which is safe.
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
         self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID])
-        self.assertIn('front_door at 2026-12-06 13:00 UTC (gave up', created[0]['message'])
+        self.assertIn('front_door at 2026-12-06 10:00 (gave up', created[0]['message'])
         self.assertIn('10-second segments are safe in', created[0]['message'])
         # And it is left alone from then on, while the notification is raised
         # again every cycle, as long as no video has been made since.
@@ -644,7 +659,7 @@ class FailedClip(BackupTest):
         self.assertTrue(os.path.exists(self.video(at('2026-12-07T14:00:00'))))
         self.assertEqual(self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), [])
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
-        self.assertIn('front_door at 2026-12-06 13:00 UTC (gave up', created[-1]['message'])
+        self.assertIn('front_door at 2026-12-06 10:00 (gave up', created[-1]['message'])
 
         # Once its segments are past the retention, the notification goes.
         self.backup().run_cycle(at('2027-01-05T14:10:00'))
@@ -697,6 +712,394 @@ class Status(BackupTest):
         self.assertEqual(sensor['attributes']['lag_minutes'], 0)
         self.assertIsNone(sensor['attributes']['failing_since'])
         self.assertIn('missing', sensor['attributes']['last_error'])
+
+
+class Language(BackupTest):
+    """The notifications are written in Home Assistant's language, with its
+    time zone's dates and times."""
+
+    def created(self):
+        return self.supervisor.posts('/core/api/services/persistent_notification/create')
+
+    def config_calls(self):
+        return [c for c in self.supervisor.calls if c[:2] == ('GET', '/core/api/config')]
+
+    def failing(self, backup, minutes=(11, 21, 42)):
+        """Has every copy fail from 13:11, so the backup is failing at 13:42."""
+        self.minutes(at('2026-12-06T13:00:00'), 3)
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        backup.settings.remote = 'missing:Frigate'
+        for minute in minutes:
+            self.segment(at(f'2026-12-06T13:{minute - 1:02}:00'))
+            backup.run_cycle(at(f'2026-12-06T13:{minute}:00'))
+
+    # -- the table ---------------------------------------------------------
+
+    @staticmethod
+    def forms(text):
+        """Each sentence a text can be, by its form, or by None for one with
+        no count."""
+        return text if isinstance(text, dict) else {None: text}
+
+    @staticmethod
+    def fields(text):
+        return {name for _, name, _, _ in string.Formatter().parse(text) if name}
+
+    def test_every_language_says_everything_english_does(self):
+        english = fb.NOTIFICATIONS['en']
+        for language, texts in fb.NOTIFICATIONS.items():
+            self.assertEqual(set(texts), set(english), language)
+            for key, text in texts.items():
+                self.assertEqual(
+                    set(self.forms(text)), set(self.forms(english[key])), f'{language} {key}'
+                )
+                for form, sentence in self.forms(text).items():
+                    self.assertEqual(
+                        self.fields(sentence),
+                        self.fields(self.forms(english[key])[form]),
+                        f'{language} {key} {form}',
+                    )
+
+    def test_a_text_with_a_count_has_both_forms(self):
+        for language, texts in fb.NOTIFICATIONS.items():
+            for key, text in texts.items():
+                if not isinstance(text, dict):
+                    continue
+                counts = fb.PLURAL_BY.get(key, ('count',))
+                if len(counts) == 1:
+                    expected = {'one', 'other'}
+                else:
+                    expected = {('one', 'one'), ('one', 'other'), ('other', 'one'), ('other', 'other')}
+                self.assertEqual(set(text), expected, f'{language} {key}')
+
+    def test_one_is_singular_and_any_other_count_plural(self):
+        self.assertEqual([fb.plural(n) for n in (0, 1, 2, 331)], ['other', 'one', 'other', 'other'])
+
+    # -- which language ----------------------------------------------------
+
+    def test_any_other_language_gets_english(self):
+        for language in ('de', 'pt', 'en-GB', 'pt_BR', ''):
+            with self.subTest(language=language):
+                self.supervisor.language = language
+                backup = self.backup()
+                backup.run_cycle(at('2026-12-06T13:02:00'))
+                self.assertEqual(backup.text('failing_title'), 'Frigate Backup is failing')
+
+    def test_the_case_of_the_language_does_not_matter(self):
+        self.supervisor.language = 'pt-br'
+        backup = self.backup()
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        self.assertEqual(backup.text('failing_title'), 'O Frigate Backup está falhando')
+
+    def test_without_an_answer_the_last_language_is_kept(self):
+        self.supervisor.language = 'pt-BR'
+        backup = self.backup()
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        self.supervisor.language = None
+        backup.run_cycle(at('2026-12-06T13:04:00'))
+        self.assertEqual(backup.text('failing_title'), 'O Frigate Backup está falhando')
+        # And English when Home Assistant has never answered.
+        self.assertEqual(self.backup().text('failing_title'), 'Frigate Backup is failing')
+
+    def test_a_timeout_keeps_the_last_language(self):
+        self.supervisor.language = 'pt-BR'
+        backup = self.backup()
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        real = backup._request
+
+        def request(method, url, body=None, timeout=30):
+            if url.endswith('/core/api/config'):
+                raise TimeoutError('timed out')
+            return real(method, url, body, timeout)
+
+        with unittest.mock.patch.object(backup, '_request', request):
+            backup.run_cycle(at('2026-12-06T13:04:00'))
+            self.assertEqual(backup.text('failing_title'), 'O Frigate Backup está falhando')
+
+    def test_an_answer_that_names_no_language_gets_english(self):
+        for answer in (
+            {'time_zone': ZONE},
+            {'language': None, 'time_zone': ZONE},
+            [],
+            None,
+        ):
+            with self.subTest(answer=answer):
+                self.supervisor.language = 'pt-BR'
+                self.supervisor.answer = None
+                backup = self.backup()
+                backup.run_cycle(at('2026-12-06T13:02:00'))
+                self.assertEqual(backup.language(), 'pt-BR')
+                # Not the last language, as when Home Assistant does not
+                # answer: an answer without one is English.
+                self.supervisor.answer = json.dumps(answer).encode()
+                backup.run_cycle(at('2026-12-06T13:04:00'))
+                self.assertEqual(backup.text('failing_title'), 'Frigate Backup is failing')
+        self.assertIn('Writing the notifications in en, for Home Assistant, which named none',
+                      self.output.getvalue())
+
+    def test_one_request_for_the_time_zone_and_the_language(self):
+        self.supervisor.language = 'pt-BR'
+        self.minutes(at('2026-12-06T13:00:00'), 3)
+        backup = self.backup()
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        self.assertEqual(len(self.config_calls()), 1)
+        self.assertEqual(backup.time_zone().key, ZONE)
+        self.assertEqual(backup.language(), 'pt-BR')
+        # A healthy cycle asks for neither again.
+        backup.run_cycle(at('2026-12-06T13:04:00'))
+        self.assertEqual(len(self.config_calls()), 1)
+
+    def test_a_change_of_language_needs_no_restart(self):
+        backup = self.backup()
+        self.failing(backup)
+        self.assertEqual(self.created()[-1]['title'], 'Frigate Backup is failing')
+        self.supervisor.language = 'pt-BR'
+        self.segment(at('2026-12-06T13:49:00'))
+        backup.run_cycle(at('2026-12-06T13:50:00'))
+        created = self.created()
+        self.assertEqual(created[-1]['title'], 'O Frigate Backup está falhando')
+        # The same notification, replaced in place.
+        self.assertEqual({c['notification_id'] for c in created}, {fb.NOTIFICATION_ID})
+
+    # -- what stays in English ---------------------------------------------
+
+    def test_the_failing_notification_in_brazilian_portuguese(self):
+        self.supervisor.language = 'pt-BR'
+        self.failing(self.backup())
+        created = self.created()
+        self.assertEqual([c['notification_id'] for c in created], [fb.NOTIFICATION_ID])
+        self.assertEqual(created[0]['title'], 'O Frigate Backup está falhando')
+        # 13:11 UTC is 10:11 in São Paulo.
+        self.assertTrue(
+            created[0]['message'].startswith(
+                'Nenhuma gravação chegou a missing:Frigate desde 06/12/2026 às 10:11. '
+                'Último erro: '
+            ),
+            created[0]['message'],
+        )
+        # The error itself is the log's, in English.
+        self.assertIn('Copying the segments of front_door', created[0]['message'])
+        log = self.output.getvalue()
+        self.assertIn('Writing the notifications in pt-BR', log)
+        # The log stays in English.
+        self.assertIn('Told Home Assistant the backup is failing', log)
+        for portuguese in ('Frigate Backup está', 'gravação', 'Último erro'):
+            self.assertNotIn(portuguese, log)
+
+    def test_an_unexpected_error_is_named_in_english(self):
+        self.supervisor.language = 'pt-BR'
+        backup = self.backup()
+        backup.state['video_trouble'] = {'front_door 2026-12-06T13': "TypeError: 'NoneType'"}
+        backup.report(at('2026-12-07T14:10:00'), [])
+        message = self.created()[-1]['message']
+        self.assertIn("front_door em 06/12/2026 às 10h (TypeError: 'NoneType')", message)
+
+    def test_the_video_notification_in_brazilian_portuguese(self):
+        self.supervisor.language = 'pt-BR'
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 3)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.frigate.mode = 'fail'
+        self.backup().run_cycle(at('2026-12-07T14:10:00'))
+        created = self.created()
+        self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID])
+        self.assertEqual(
+            created[0]['title'], 'O Frigate Backup não está gerando os vídeos de cada hora'
+        )
+        self.assertEqual(
+            created[0]['message'],
+            'Não foi possível gerar o vídeo de front_door em 06/12/2026 às 10h '
+            '(tentativas encerradas um dia depois do fim da hora). Os segmentos de 10 segundos '
+            f'estão guardados em test:{self.remote_root}/Frigate/segments até a retenção '
+            'apagá-los. O motivo está no log do aplicativo.',
+        )
+
+
+class Rendering(BackupTest):
+    """Every notification, in each language, with one hour and with more, in
+    a known time zone and without one."""
+
+    REMOTE = 'gdrive:Frigate'
+
+    def render(self, language, count, zone=ZONE):
+        """The three notifications, as (title, message), with `count` hours in
+        each of their lists."""
+        self.supervisor.language = language
+        self.supervisor.time_zone = zone
+        backup = self.backup(remote=self.REMOTE)
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        hours = [f'camera_{n} 2026-12-06T{9 + n:02}' for n in range(count)]
+        backup.state['video_trouble'] = {
+            key: (fb.GAVE_UP, fb.BACKFILL_FAILED)[n % 2] for n, key in enumerate(hours)
+        }
+        backup.state['failing_since'] = '2026-12-06T13:11:00+00:00'
+        failing = ['Copying the segments of camera_0 2026-12-06T13: rclone failed']
+        backup.report(at('2026-12-06T13:42:00'), failing, failing)
+        progress = {
+            'before': '2026-12-06T15',
+            'done': count,
+            'failed': hours,
+            'notified': False,
+            'queue': [],
+            'skipped': {reason: count for reason in fb.BACKFILL_SKIPS},
+            'status': 'finished',
+            'thinned': hours,
+            'uncopied': hours,
+            'untracked': hours,
+        }
+        backup._announce_backfill(progress)
+        created = {
+            c['notification_id']: (c['title'], c['message'])
+            for c in self.supervisor.posts('/core/api/services/persistent_notification/create')
+        }
+        return [
+            created[i] for i in (fb.NOTIFICATION_ID, fb.VIDEO_NOTIFICATION_ID, fb.BACKFILL_NOTIFICATION_ID)
+        ]
+
+    def test_english_with_one_hour(self):
+        self.assertEqual(self.render('en', 1), [
+            (
+                'Frigate Backup is failing',
+                'Recordings have not reached gdrive:Frigate since 2026-12-06 10:11. The last '
+                'error was: Copying the segments of camera_0 2026-12-06T13: rclone failed',
+            ),
+            (
+                'Frigate Backup is not making hourly videos',
+                'No hourly video could be made for camera_0 at 2026-12-06 06:00 (gave up a '
+                'day after the hour ended). Its 10-second segments are safe in '
+                'gdrive:Frigate/segments, and stay there until the retention deletes them. '
+                'The application log says why.',
+            ),
+            (
+                'Frigate Backup finished the backfill',
+                'Frigate Backup has finished backing up the recordings Frigate held from '
+                'before 2026-12-06 12:00. 1 hour went up to gdrive:Frigate, and 4 were '
+                'skipped: 1 already in the remote, 1 deleted by Frigate before it could be '
+                'uploaded, 1 past the retention, 1 of a camera no longer backed up. No video '
+                'could be made of 1 hour, whose 10-second segments went up to '
+                'gdrive:Frigate/segments instead: camera_0 at 2026-12-06 06:00. 1 hour could '
+                'not be uploaded at all, as its segments failed to copy 3 times: camera_0 at '
+                '2026-12-06 06:00. Frigate deleted part of 1 hour while it was going up, so '
+                'the 10-second segments it still held of it went up to '
+                'gdrive:Frigate/segments: camera_0 at 2026-12-06 06:00. Frigate no longer '
+                'tracks 1 hour whose files were still on its disk, so no video can be made '
+                'of it, and its 10-second segments went up to gdrive:Frigate/segments: '
+                'camera_0 at 2026-12-06 06:00.',
+            ),
+        ])
+
+    def test_english_with_more_hours(self):
+        hours = 'camera_0 at 2026-12-06 06:00; camera_1 at 2026-12-06 07:00; camera_2 at 2026-12-06 08:00'
+        self.assertEqual(self.render('en', 3)[1:], [
+            (
+                'Frigate Backup is not making hourly videos',
+                'No hourly video could be made for camera_0 at 2026-12-06 06:00 (gave up a '
+                'day after the hour ended); camera_1 at 2026-12-06 07:00 (the backfill could '
+                'not make its video); camera_2 at 2026-12-06 08:00 (gave up a day after the '
+                'hour ended). Their 10-second segments are safe in gdrive:Frigate/segments, '
+                'and stay there until the retention deletes them. The application log says '
+                'why.',
+            ),
+            (
+                'Frigate Backup finished the backfill',
+                'Frigate Backup has finished backing up the recordings Frigate held from '
+                'before 2026-12-06 12:00. 3 hours went up to gdrive:Frigate, and 12 were '
+                'skipped: 3 already in the remote, 3 deleted by Frigate before they could be '
+                'uploaded, 3 past the retention, 3 of cameras no longer backed up. No video '
+                'could be made of 3 hours, whose 10-second segments went up to '
+                f'gdrive:Frigate/segments instead: {hours}. 3 hours could not be uploaded at '
+                f'all, as their segments failed to copy 3 times: {hours}. Frigate deleted '
+                'part of 3 hours while they were going up, so the 10-second segments it '
+                f'still held of them went up to gdrive:Frigate/segments: {hours}. Frigate no '
+                'longer tracks 3 hours whose files were still on its disk, so no video can be '
+                'made of them, and their 10-second segments went up to '
+                f'gdrive:Frigate/segments: {hours}.',
+            ),
+        ])
+
+    def test_brazilian_portuguese_with_one_hour(self):
+        self.assertEqual(self.render('pt-BR', 1), [
+            (
+                'O Frigate Backup está falhando',
+                'Nenhuma gravação chegou a gdrive:Frigate desde 06/12/2026 às 10:11. Último '
+                'erro: Copying the segments of camera_0 2026-12-06T13: rclone failed',
+            ),
+            (
+                'O Frigate Backup não está gerando os vídeos de cada hora',
+                'Não foi possível gerar o vídeo de camera_0 em 06/12/2026 às 06h (tentativas '
+                'encerradas um dia depois do fim da hora). Os segmentos de 10 segundos estão '
+                'guardados em gdrive:Frigate/segments até a retenção apagá-los. O motivo está '
+                'no log do aplicativo.',
+            ),
+            (
+                'O Frigate Backup terminou de copiar as gravações anteriores',
+                'O Frigate Backup terminou de copiar as gravações que o Frigate tinha de antes '
+                'de 06/12/2026 às 12h. 1 hora foi enviada para gdrive:Frigate, e 4 foram '
+                'puladas: 1 já estava no destino, 1 apagada pelo Frigate antes de ser '
+                'enviada, 1 já tinha passado da retenção, 1 de uma câmera que não é mais '
+                'copiada. Não foi possível gerar o vídeo de 1 hora. No lugar dele, os '
+                'segmentos de 10 segundos foram enviados para gdrive:Frigate/segments: '
+                'camera_0 em 06/12/2026 às 06h. Não foi possível enviar 1 hora, porque a '
+                'cópia dos segmentos falhou 3 vezes: camera_0 em 06/12/2026 às 06h. O Frigate '
+                'apagou parte de 1 hora enquanto ela era enviada, então os segmentos de 10 '
+                'segundos que restavam foram enviados para gdrive:Frigate/segments: camera_0 '
+                'em 06/12/2026 às 06h. O Frigate não registra mais 1 hora cujos arquivos ainda '
+                'estavam no disco. Como não dá para gerar o vídeo dela, os segmentos de 10 '
+                'segundos foram enviados para gdrive:Frigate/segments: camera_0 em 06/12/2026 '
+                'às 06h.',
+            ),
+        ])
+
+    def test_brazilian_portuguese_with_more_hours(self):
+        hours = (
+            'camera_0 em 06/12/2026 às 06h; camera_1 em 06/12/2026 às 07h; '
+            'camera_2 em 06/12/2026 às 08h'
+        )
+        self.assertEqual(self.render('pt-BR', 3)[1:], [
+            (
+                'O Frigate Backup não está gerando os vídeos de cada hora',
+                'Não foi possível gerar os vídeos de camera_0 em 06/12/2026 às 06h (tentativas '
+                'encerradas um dia depois do fim da hora); camera_1 em 06/12/2026 às 07h (a '
+                'cópia das gravações anteriores não conseguiu gerar o vídeo); camera_2 em '
+                '06/12/2026 às 08h (tentativas encerradas um dia depois do fim da hora). Os '
+                'segmentos de 10 segundos estão guardados em gdrive:Frigate/segments até a '
+                'retenção apagá-los. O motivo está no log do aplicativo.',
+            ),
+            (
+                'O Frigate Backup terminou de copiar as gravações anteriores',
+                'O Frigate Backup terminou de copiar as gravações que o Frigate tinha de antes '
+                'de 06/12/2026 às 12h. 3 horas foram enviadas para gdrive:Frigate, e 12 foram '
+                'puladas: 3 já estavam no destino, 3 apagadas pelo Frigate antes de serem '
+                'enviadas, 3 já tinham passado da retenção, 3 de câmeras que não são mais '
+                'copiadas. Não foi possível gerar os vídeos de 3 horas. No lugar deles, os '
+                'segmentos de 10 segundos foram enviados para gdrive:Frigate/segments: '
+                f'{hours}. Não foi possível enviar 3 horas, porque a cópia dos segmentos '
+                f'falhou 3 vezes: {hours}. O Frigate apagou parte de 3 horas enquanto elas '
+                'eram enviadas, então os segmentos de 10 segundos que restavam foram enviados '
+                f'para gdrive:Frigate/segments: {hours}. O Frigate não registra mais 3 horas '
+                'cujos arquivos ainda estavam no disco. Como não dá para gerar o vídeo delas, '
+                'os segmentos de 10 segundos foram enviados para gdrive:Frigate/segments: '
+                f'{hours}.',
+            ),
+        ])
+
+    def test_without_a_time_zone_the_times_are_in_utc_and_say_so(self):
+        failing, videos, finished = self.render('pt-BR', 1, zone=None)
+        self.assertIn('desde 06/12/2026 às 13:11 UTC.', failing[1])
+        self.assertIn('camera_0 em 06/12/2026 às 09h UTC (', videos[1])
+        self.assertIn('antes de 06/12/2026 às 15h UTC.', finished[1])
+        failing, videos, finished = self.render('en', 1, zone=None)
+        self.assertIn('since 2026-12-06 13:11 UTC.', failing[1])
+        self.assertIn('camera_0 at 2026-12-06 09:00 UTC (', videos[1])
+        self.assertIn('before 2026-12-06 15:00 UTC.', finished[1])
+
+    def test_a_zone_off_the_hour_names_the_minutes(self):
+        _, videos, finished = self.render('pt-BR', 1, zone='Asia/Kolkata')
+        # 09:00 UTC is 14:30 in India.
+        self.assertIn('camera_0 em 06/12/2026 às 14:30 (', videos[1])
+        self.assertIn('antes de 06/12/2026 às 20:30.', finished[1])
+        _, videos, _ = self.render('en', 1, zone='Asia/Kolkata')
+        self.assertIn('camera_0 at 2026-12-06 14:30 (', videos[1])
 
 
 class Retention(BackupTest):
@@ -991,7 +1394,7 @@ class Interrupted(BackupTest):
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
         self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID])
         self.assertEqual(created[0]['title'], 'Frigate Backup is not making hourly videos')
-        self.assertIn('front_door at 2026-12-06 13:00 UTC (TypeError', created[0]['message'])
+        self.assertIn('front_door at 2026-12-06 10:00 (TypeError', created[0]['message'])
         self.assertIn('segments are safe in', created[0]['message'])
         self.assertIsNone(self.sensor()['attributes']['failing_since'])
 
@@ -1083,8 +1486,8 @@ class Interrupted(BackupTest):
             self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), []
         )
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
-        self.assertIn('garage at 2026-12-05 10:00 UTC (gave up', created[-1]['message'])
-        self.assertIn('garage at 2026-12-06 13:00 UTC (TypeError', created[-1]['message'])
+        self.assertIn('garage at 2026-12-05 07:00 (gave up', created[-1]['message'])
+        self.assertIn('garage at 2026-12-06 10:00 (TypeError', created[-1]['message'])
 
         # garage's own video clears its own failure, while the hour it gave up
         # on is named until its segments are past the retention.
@@ -1116,7 +1519,7 @@ class Interrupted(BackupTest):
         )
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
         self.assertEqual(len(created), 1)
-        self.assertIn('front_door at 2026-12-04 13:00 UTC (gave up', created[0]['message'])
+        self.assertIn('front_door at 2026-12-04 10:00 (gave up', created[0]['message'])
         self.assertNotIn('old_camera', created[0]['message'])
         self.assertNotIn('2026-10-20', created[0]['message'])
 
@@ -1502,7 +1905,7 @@ class StoppedRecording(BackupTest):
         )
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
         self.assertEqual(len(created), 5)
-        self.assertIn('since 2026-12-06T13:02:00+00:00', created[-1]['message'])
+        self.assertIn('since 2026-12-06 10:02.', created[-1]['message'])
 
     def test_a_short_time_away_raises_nothing(self):
         # The reviewer's probe: segments up to 12:59, the host off from 13:00
@@ -2164,7 +2567,7 @@ class Backfill(BackupTest):
         self.assertEqual(self.progress()['status'], 'finished')
         self.assertEqual(len(self.finished()), 1)
         message = self.finished()[0]['message']
-        self.assertIn('3 hour(s) went up', message)
+        self.assertIn('3 hours went up', message)
         self.assertIn('0 were skipped', message)
         self.assertIn('None failed', message)
 
@@ -2197,7 +2600,7 @@ class Backfill(BackupTest):
             body for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
             if body['notification_id'] == fb.VIDEO_NOTIFICATION_ID
         ]
-        self.assertIn('front_door at 2026-12-06 09:00 UTC (the backfill could not make its video)', videos[-1]['message'])
+        self.assertIn('front_door at 2026-12-06 06:00 (the backfill could not make its video)', videos[-1]['message'])
         # And the sensor's state is still the live backup's last upload.
         self.assertNotIn('2026-12-06/09', self.sensor()['attributes']['last_upload_file'] or '')
 
@@ -2206,16 +2609,16 @@ class Backfill(BackupTest):
         self.backup().run_cycle(at('2026-12-06T13:13:00'))
         self.assertEqual(self.progress()['status'], 'finished')
         message = self.finished()[0]['message']
-        self.assertIn('2 hour(s) went up', message)
-        self.assertIn('No video could be made of 1 hour(s)', message)
-        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertIn('2 hours went up', message)
+        self.assertIn('No video could be made of 1 hour,', message)
+        self.assertIn('front_door at 2026-12-06 06:00', message)
         self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 1)
         # Still named while its segments are all there is of it.
         videos = [
             body for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
             if body['notification_id'] == fb.VIDEO_NOTIFICATION_ID
         ]
-        self.assertIn('front_door at 2026-12-06 09:00 UTC', videos[-1]['message'])
+        self.assertIn('front_door at 2026-12-06 06:00', videos[-1]['message'])
 
     def thinning(self, backup, hours, keep):
         """Has Frigate delete segments of each of `hours` as its video
@@ -2296,7 +2699,7 @@ class Backfill(BackupTest):
         self.assertEqual(self.progress()['done'], 3)
         self.assertNotIn('requeued', {k for k, v in self.progress().items() if v})
         message = self.finished()[0]['message']
-        self.assertIn('3 hour(s) went up', message)
+        self.assertIn('3 hours went up', message)
         self.assertIn('0 were skipped', message)
         self.assertIn('None failed', message)
 
@@ -2334,8 +2737,8 @@ class Backfill(BackupTest):
         message = self.finished()[0]['message']
         self.assertIn('0 were skipped.', message)
         self.assertNotIn('No video could be made', message)
-        self.assertIn('Frigate deleted part of 1 hour(s) while they were going up', message)
-        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertIn('Frigate deleted part of 1 hour while it was going up', message)
+        self.assertIn('front_door at 2026-12-06 06:00', message)
         self.assertIn('None failed.', message)
 
     def test_an_hour_sent_to_the_end_keeps_its_video_attempts(self):
@@ -2411,8 +2814,8 @@ class Backfill(BackupTest):
         self.assertEqual(self.progress()['status'], 'finished')
         self.assertEqual(self.progress()['done'], 2)
         message = self.finished()[0]['message']
-        self.assertIn('1 hour(s) could not be uploaded at all', message)
-        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertIn('1 hour could not be uploaded at all', message)
+        self.assertIn('front_door at 2026-12-06 06:00', message)
         self.assertNotIn('None failed', message)
 
     def test_a_long_run_of_hours_already_in_the_remote_keeps_to_the_budget(self):
@@ -2575,11 +2978,11 @@ class Backfill(BackupTest):
         self.assertEqual(attributes['backfill_hours_untracked'], 1)
         self.assertEqual(attributes['backfill_hours_failed'], 0)
         message = self.finished()[0]['message']
-        self.assertIn('2 hour(s) went up', message)
+        self.assertIn('2 hours went up', message)
         self.assertIn(
-            'Frigate no longer tracks 1 hour(s) whose files were still on its disk', message
+            'Frigate no longer tracks 1 hour whose files were still on its disk', message
         )
-        self.assertIn('front_door at 2026-12-06 09:00 UTC', message)
+        self.assertIn('front_door at 2026-12-06 06:00', message)
         self.assertIn('None failed.', message)
 
     def as_left_by_0_3_0(self, hours=('09', '10')):
@@ -2618,11 +3021,11 @@ class Backfill(BackupTest):
             {f'front_door 2026-12-06T{hour}': fb.BACKFILL_FAILED for hour in ('10', '11')},
         )
         self.assertNotIn('09:00', self.videos()[-1]['message'])
-        self.assertIn('front_door at 2026-12-06 10:00 UTC', self.videos()[-1]['message'])
+        self.assertIn('front_door at 2026-12-06 07:00', self.videos()[-1]['message'])
         # The backfill's notification is raised again, in place, as it is now.
         message = self.finished()[-1]['message']
-        self.assertIn('No video could be made of 2 hour(s)', message)
-        self.assertIn('Frigate no longer tracks 1 hour(s)', message)
+        self.assertIn('No video could be made of 2 hours,', message)
+        self.assertIn('Frigate no longer tracks 1 hour ', message)
         self.assertEqual(self.sensor()['attributes']['backfill_hours_untracked'], 1)
         self.assertEqual(self.sensor()['attributes']['backfill_hours_failed'], 2)
         # Done once.
@@ -2666,7 +3069,7 @@ class Backfill(BackupTest):
         self.backup(backfill=False).run_cycle(at('2026-12-06T13:11:00'))
         self.assertEqual(self.progress()['untracked'], ['front_door 2026-12-06T09'])
         message = self.finished()[-1]['message']
-        self.assertIn('Frigate no longer tracks 1 hour(s)', message)
+        self.assertIn('Frigate no longer tracks 1 hour ', message)
         self.assertIn('None failed.', message)
         self.assertTrue(self.progress()['notified'])
 
@@ -2677,6 +3080,53 @@ class Backfill(BackupTest):
         self.assertEqual(self.backup(backfill=False).run_cycle(at('2026-12-06T13:07:00')), [])
         self.assertNotIn('backfill', self.state())
         self.assertEqual(self.frigate.asked, [])
+
+    def test_the_final_notification_in_brazilian_portuguese(self):
+        self.supervisor.language = 'pt-BR'
+        self.place(*os.path.relpath(self.video(at('2026-12-06T10:00:00')), self.remote()).split('/'))
+        self.frigate.untracked.add(('front_door', '2026-12-06T11'))
+        for minute in ('13:05', '13:07'):
+            self.backup().run_cycle(at(f'2026-12-06T{minute}:00'))
+        self.assertEqual(self.progress()['status'], 'finished')
+        finished = self.finished()
+        self.assertEqual(len(finished), 1)
+        self.assertEqual(
+            finished[0]['title'], 'O Frigate Backup terminou de copiar as gravações anteriores'
+        )
+        remote = f'test:{self.remote_root}/Frigate'
+        self.assertEqual(
+            finished[0]['message'],
+            'O Frigate Backup terminou de copiar as gravações que o Frigate tinha de antes de '
+            f'06/12/2026 às 09h. 1 hora foi enviada para {remote}, e 1 foi pulada: 1 já estava '
+            'no destino. O Frigate não registra mais 1 hora cujos arquivos ainda estavam no '
+            'disco. Como não dá para gerar o vídeo dela, os segmentos de 10 segundos foram '
+            f'enviados para {remote}/segments: front_door em 06/12/2026 às 08h. Nenhuma falhou.',
+        )
+
+    def test_an_unexpected_error_announcing_it_does_not_end_the_cycle(self):
+        self.place(*os.path.relpath(self.video(at('2026-12-06T10:00:00')), self.remote()).split('/'))
+        self.frigate.untracked.add(('front_door', '2026-12-06T11'))
+        for minute in ('13:05', '13:07'):
+            self.backup().run_cycle(at(f'2026-12-06T{minute}:00'))
+        self.assertEqual(self.progress()['status'], 'finished')
+        state = self.state()
+        state['backfill']['notified'] = False
+        with open(os.path.join(self.data, 'state.json'), 'w', encoding='utf-8') as file:
+            json.dump(state, file)
+        self.minutes(at('2026-12-06T13:00:00'), 3)
+        with unittest.mock.patch.object(
+            fb.Backup, '_announce_backfill', side_effect=KeyError('before')
+        ):
+            errors = self.backup().run_cycle(at('2026-12-07T14:10:00'))
+        self.assertEqual(errors, ["Rechecking and announcing the backfill: KeyError: 'before'"])
+        # The steps after it ran: the retention, and the report.
+        state = self.state()
+        self.assertEqual(state['last_retention'], '2026-12-07')
+        self.assertEqual(state['last_error'], errors[0])
+        self.assertFalse(state['backfill']['notified'])
+        # And the next cycle announces it.
+        self.backup().run_cycle(at('2026-12-07T14:12:00'))
+        self.assertTrue(self.progress()['notified'])
 
     def test_the_sensor_attributes(self):
         self.backup(backfill=False).run_cycle(self.START)
