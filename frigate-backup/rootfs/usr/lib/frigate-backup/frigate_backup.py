@@ -662,6 +662,10 @@ class Backup:
         # stopped for time the application itself was there to watch. None
         # when there was no such time.
         self.unwatched = None
+        # Each camera's "since" as the processes before this one left it, by
+        # its newest segment then; see watch_recordings. Read on the first
+        # cycle.
+        self.stale_from = None
 
     def stop(self):
         """Asks the cycle to end between two hours, and ends rclone's run.
@@ -919,6 +923,12 @@ class Backup:
         was already reported stopped when the application went away, as for a
         restart in the middle of a real stop, is still reported from when it
         stopped.
+
+        Each camera's "since", once moved, is kept in the state with the newest
+        segment it was moved from, so that the process after this one starts
+        from it rather than from that segment, while the camera has written
+        nothing newer. Two times away in a row are then both left out, and a
+        restart soon after a long time away does not count that time again.
         """
         newest = self.state.setdefault('newest_segment', {})
         if self.frigate_cameras is not None:
@@ -938,17 +948,31 @@ class Backup:
                 if not known or written > dt.datetime.fromisoformat(known):
                     newest[camera] = written.isoformat()
         stopped = {}
-        for camera, since in sorted(self.state.get('recording_since', {}).items()):
+        recording = self.state.get('recording_since', {})
+        moved = self.state.setdefault('stale_from', {})
+        if self.stale_from is None:
+            self.stale_from = dict(moved)
+        for camera in [c for c in moved if c not in recording or not self.selected(c)]:
+            del moved[camera]
+        for camera, since in sorted(recording.items()):
             if not self.selected(camera):
                 continue
             last = dt.datetime.fromisoformat(since)
             if newest.get(camera):
                 last = max(last, dt.datetime.fromisoformat(newest[camera]))
+            raw = last
+            before = self.stale_from.get(camera)
+            if before and before['newest'] == raw.isoformat():
+                last = dt.datetime.fromisoformat(before['since'])
             if self.unwatched:
                 away, back = self.unwatched
                 reported = away is not None and away - last > STALE_AFTER
                 if not reported and last < back:
                     last += back - (last if away is None else max(last, away))
+            if last != raw:
+                moved[camera] = {'newest': raw.isoformat(), 'since': last.isoformat()}
+            else:
+                moved.pop(camera, None)
             if now - last > STALE_AFTER:
                 stopped[camera] = last
         return stopped
@@ -1376,17 +1400,23 @@ class Backup:
                 remaining = sorted(entry['Path'] for entry in self._entries(left))
                 retry_at = now + RETENTION_STUCK_RETRY
                 set_aside = []
-                for path in remaining:
+                # Nothing went, after enough was set aside to warn of: the
+                # remote refuses every delete. Nothing in the window could be
+                # deleted, so holding it costs nothing, and the run is done for
+                # the day, with the warning, rather than setting files aside
+                # one by one into the state, or failing every hour.
+                refused = remaining == doomed and len(stuck) >= RETENTION_STUCK_WARN
+                for path in [] if refused else remaining:
                     strikes[path] = strikes.get(path, 0) + 1
                     if path in retried or strikes[path] >= RETENTION_STRIKES:
                         stuck[path] = retry_at.isoformat()
                         strikes.pop(path)
                         set_aside.append(path)
-                struck = len(remaining) - len(set_aside)
+                struck = 0 if refused else len(remaining) - len(set_aside)
                 # Nothing left, or a file with a strike only, which may be the
                 # remote rather than the files, even when others went: tried
                 # again in an hour.
-                again = not remaining or struck > 0
+                again = not refused and (not remaining or struck > 0)
                 failure = error
                 if set_aside:
                     failure = BackupError(
@@ -1412,7 +1442,7 @@ class Backup:
             # run to come back to it for. Nothing outside them is looked at,
             # and rmdirs removes only empty folders.
             folders = sorted(
-                {'/'.join(path.split('/')[:2]) for path in doomed}
+                {'/'.join(path.split('/')[:2]) for path in doomed if path not in remaining}
             )
             for folder in folders:
                 try:
