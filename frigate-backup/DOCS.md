@@ -321,6 +321,21 @@ nothing Frigate kept is lost. That hour is counted as uploaded in part, not as
 failed, since nothing is wrong with making videos. Segments a first try copied
 stay where they are, since they can hold footage Frigate has deleted since.
 
+Frigate's files can outlive its database. After a crash or a reset of its
+database, an hour's segments can stay on disk while Frigate no longer knows
+them, until its retention clears them away, and Frigate cannot make a video of
+such an hour. Before making a video, the backfill asks Frigate whether it still
+tracks the hour, and when it does not, the hour's segments go up to
+`segments/<date>/<hour>/<camera>/` at once. That hour is counted as one Frigate
+no longer tracks, not as failed, since nothing is wrong with making videos, and
+it raises no notification. An install that ran version 0.3.0, which counted such
+hours as failed, has them counted again on the first cycle after the update, and
+the notification about hourly videos goes once no real failure is left to name.
+An hour whose files are gone from Frigate's disk too stays a failure, since
+nothing then tells why its video failed. The backfill's final notification is
+raised again, in place, with the hours counted as they now are, whether
+[`backfill`](#option-backfill) is still on or not.
+
 An hour whose video cannot be made is tried in the next cycle, and again in the
 one after. If the third attempt fails too, its segments go up to
 `segments/<date>/<hour>/<camera>/` instead, as the ordinary backup leaves an
@@ -395,6 +410,7 @@ The application keeps a sensor up to date after every cycle:
 | `backfill_hours_skipped`      | Hours the backfill skipped: already there, deleted or too old            |
 | `backfill_hours_failed`       | Hours whose video the backfill could not make, or that it gave up on     |
 | `backfill_hours_thinned`      | Hours Frigate deleted part of twice, whose remaining segments went up    |
+| `backfill_hours_untracked`    | Hours Frigate no longer tracks, whose segments went up as they were      |
 
 `lag_minutes` stays at 0 while every cycle copies what it finds, and grows by
 the minute while they fail, so it is what to build an automation on. The sensor
@@ -426,22 +442,26 @@ when it stopped. `newest_segment` shows, for every camera Frigate has, when it
 last wrote a segment, for an automation of your own on the others.
 
 An hourly video that fails, and is retried, shows in `last_error` alone, since
-its segments are safe in the remote. When an hour is given up on a day after it
-ended, or a video fails in a way the application does not recognize, which the
-log then shows with a traceback, it raises a second notification, **Frigate
-Backup is not making hourly videos**. It names the hours, says their 10-second
-segments are safe in the remote, and comes back every cycle like the first. An
-hour that failed in a way the application does not recognize stops being named
-once a video of that camera is made again, or once the hour is no longer being
-tried. An hour given up on stops being named about when its segments are past
-the retention. A camera stops being named when it is no longer backed up. The
-notification is dismissed when no hour is left to name, or once
-`consolidate_hourly` is turned off.
+its segments are safe in the remote. An hour that Frigate no longer tracks,
+although its files are still on its disk, is not a failure: its segments go up,
+if they are not there already, and stay until the retention deletes them, and
+the hour is not tried again. One whose files Frigate has deleted too stays a
+failure, since nothing then tells why its video failed. When an hour is given up
+on a day after it ended, or a video fails in a way the application does not
+recognize, which the log then shows with a traceback, it raises a second
+notification, **Frigate Backup is not making hourly videos**. It names the
+hours, says their 10-second segments are safe in the remote, and comes back
+every cycle like the first. An hour that failed in a way the application does
+not recognize stops being named once a video of that camera is made again, or
+once the hour is no longer being tried. An hour given up on stops being named
+about when its segments are past the retention. A camera stops being named when
+it is no longer backed up. The notification is dismissed when no hour is left to
+name, or once `consolidate_hourly` is turned off.
 
 `backfill_status` is `off` while the option is off and the backfill has not
 begun, `waiting` once it is on and before the first cycle that leaves it time,
 `running` while it has hours left, `paused` when the option is turned off part
-way, and `finished` for good once it is done. The four counts are empty until it
+way, and `finished` for good once it is done. The counts are empty until it
 begins.
 
 ## Storage
