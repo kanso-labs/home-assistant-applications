@@ -1071,7 +1071,7 @@ class Rendering(BackupTest):
                 'de 06/12/2026 às 12h. 3 horas foram enviadas para gdrive:Frigate, e 12 foram '
                 'puladas: 3 já estavam no destino, 3 apagadas pelo Frigate antes de serem '
                 'enviadas, 3 já tinham passado da retenção, 3 de câmeras que não são mais '
-                'copiadas. Não foi possível gerar o vídeo de 3 horas. No lugar deles, os '
+                'copiadas. Não foi possível gerar os vídeos de 3 horas. No lugar deles, os '
                 'segmentos de 10 segundos foram enviados para gdrive:Frigate/segments: '
                 f'{hours}. Não foi possível enviar 3 horas, porque a cópia dos segmentos '
                 f'falhou 3 vezes: {hours}. O Frigate apagou parte de 3 horas enquanto elas '
@@ -3118,7 +3118,7 @@ class Backfill(BackupTest):
             fb.Backup, '_announce_backfill', side_effect=KeyError('before')
         ):
             errors = self.backup().run_cycle(at('2026-12-07T14:10:00'))
-        self.assertEqual(errors, ["Announcing the finished backfill: KeyError: 'before'"])
+        self.assertEqual(errors, ["Rechecking and announcing the backfill: KeyError: 'before'"])
         # The steps after it ran: the retention, and the report.
         state = self.state()
         self.assertEqual(state['last_retention'], '2026-12-07')

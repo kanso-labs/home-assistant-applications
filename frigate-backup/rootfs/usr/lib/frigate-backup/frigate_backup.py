@@ -296,7 +296,7 @@ NOTIFICATIONS = {
                 'segmentos de 10 segundos foram enviados para {remote}/segments: {hours}.'
             ),
             'other': (
-                'Não foi possível gerar o vídeo de {count} horas. No lugar deles, os '
+                'Não foi possível gerar os vídeos de {count} horas. No lugar deles, os '
                 'segmentos de 10 segundos foram enviados para {remote}/segments: {hours}.'
             ),
         },
@@ -2093,7 +2093,7 @@ class Backup:
         except Stopped:
             raise
         except Exception as error:  # noqa: BLE001 - the live backup goes on regardless
-            failed('Announcing the finished backfill', error)
+            failed('Rechecking and announcing the backfill', error)
         self.prune_video_trouble(now)
 
         # Step 3: once a day, what is past the retention.
