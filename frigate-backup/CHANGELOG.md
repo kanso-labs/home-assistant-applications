@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.3.0...frigate-backup-v0.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **frigate-backup:** count hours Frigate no longer tracks apart from failures ([#1283](https://github.com/kanso-labs/home-assistant-applications/issues/1283)) ([25076cf](https://github.com/kanso-labs/home-assistant-applications/commit/25076cf5611841dcf1fd1467bd5543896269b095))
+* **frigate-backup:** keep each camera's "since" across restarts ([#1285](https://github.com/kanso-labs/home-assistant-applications/issues/1285)) ([c4e7f21](https://github.com/kanso-labs/home-assistant-applications/commit/c4e7f2154aede78e529e471be50a3f0840142be1))
+
 ## [0.3.0](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.2.2...frigate-backup-v0.3.0) (2026-12-06)
 
 

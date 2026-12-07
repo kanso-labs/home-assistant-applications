@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.4](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.3...n8n-v1.9.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.8 ([#1280](https://github.com/kanso-labs/home-assistant-applications/issues/1280)) ([4431533](https://github.com/kanso-labs/home-assistant-applications/commit/4431533d4c863e3c8f43275665b7bd1e4963ee09))
+
+
+### Upstream changes
+
+* **v2.50.8:** [**core:** Check move permissions when a project is deleted with a transfer target](https://github.com/n8n-io/n8n/issues/46364) ([4431533](https://github.com/kanso-labs/home-assistant-applications/commit/4431533d4c863e3c8f43275665b7bd1e4963ee09))
+* **v2.50.8:** [**core:** Export a migration rule's affected workflows and owners as CSV](https://github.com/n8n-io/n8n/issues/46442) ([4431533](https://github.com/kanso-labs/home-assistant-applications/commit/4431533d4c863e3c8f43275665b7bd1e4963ee09))
+* **v2.50.8:** [**core:** Point the Docker deployment notices to the one-line Docker install](https://github.com/n8n-io/n8n/issues/46476) ([4431533](https://github.com/kanso-labs/home-assistant-applications/commit/4431533d4c863e3c8f43275665b7bd1e4963ee09))
+* **v2.50.8:** [**core:** Turn on lazy isolate acquisition, native expression evaluation, and the compile cache by default](https://github.com/n8n-io/n8n/issues/46485) ([4431533](https://github.com/kanso-labs/home-assistant-applications/commit/4431533d4c863e3c8f43275665b7bd1e4963ee09))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.5 ([#1279](https://github.com/kanso-labs/home-assistant-applications/issues/1279)) ([787566b](https://github.com/kanso-labs/home-assistant-applications/commit/787566b7acc4c599d7d550d4dd4fb2e69bd88618))
+
 ## [1.9.3](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.2...n8n-v1.9.3) (2026-12-06)
 
 
