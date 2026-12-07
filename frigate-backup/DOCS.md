@@ -281,9 +281,12 @@ three runs that failed to delete it, an hour apart, whether or not other files
 went beside it, since a delete can also fail part way for a passing reason. It
 is then left out of the runs after it, which go on to the next days, and tried
 again a week later. The run that sets it aside, and each that fails to delete it
-after that, name it in the sensor's `last_error`, and the log says how many such
+after that, name it in the log, and in the sensor's `last_error` unless an error
+about footage in the same cycle takes its place. The log also says how many such
 files each run leaves out. Once 100 files are left out, which most likely means
-the remote refuses every delete, each run says so in `last_error` too.
+the remote refuses every delete, each run says so too, in the same way. From
+then on, a run that can delete none of its files sets none of them aside, and
+waits for the next day rather than trying again every hour.
 
 That is the only time the application lists the whole remote. These deletions go
 through Google Drive's trash, so a mistake can be undone for as long as Drive
@@ -416,10 +419,11 @@ that keeps only what has motion, alerts or detections in it, can rightly write
 nothing for hours, so it raises nothing. When Frigate stops answering, the
 cameras it last reported are still watched. Only time the application was
 running to watch counts, so after the host was off, however briefly, the time it
-was off raises nothing. A camera already reported as stopped before then is
-still reported from when it stopped. `newest_segment` shows, for every camera
-Frigate has, when it last wrote a segment, for an automation of your own on the
-others.
+was off raises nothing. That holds across restarts too: two times away in a row
+are both left out, and an update soon after a long time away does not count it
+again. A camera already reported as stopped before then is still reported from
+when it stopped. `newest_segment` shows, for every camera Frigate has, when it
+last wrote a segment, for an automation of your own on the others.
 
 An hourly video that fails, and is retried, shows in `last_error` alone, since
 its segments are safe in the remote. When an hour is given up on a day after it

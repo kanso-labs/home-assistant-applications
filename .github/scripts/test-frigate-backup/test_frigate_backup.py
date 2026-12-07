@@ -1426,6 +1426,62 @@ class StoppedRecording(BackupTest):
         self.assertEqual(len(errors), 1)
         self.assertIn('for 31 minutes, since 2026-12-06 13:24', errors[0])
 
+    def away_twice(self, cycles):
+        """Segments up to 12:59, watched until 13:00, then each process of
+        `cycles` in turn, with the host off between them."""
+        self.frigate.configs = {'front_door': CONTINUOUS}
+        self.minutes(at('2026-12-06T12:50:00'), 54)  # the last written at 12:59
+        before = self.backup()
+        for minute in range(52, 60, 2):
+            self.assertEqual(before.run_cycle(at(f'2026-12-06T12:{minute}:00')), [])
+        self.assertEqual(before.run_cycle(at('2026-12-06T13:00:00')), [])
+        for times in cycles:
+            backup = self.backup()
+            for when in times:
+                self.assertEqual(backup.run_cycle(at(f'2026-12-06T{when}:00')), [], when)
+        return backup
+
+    def test_two_short_times_away_in_a_row_raise_nothing(self):
+        # The re-check's probe P1: off from 13:00 to 13:20, back until 13:24
+        # with Frigate not writing yet, then off again until 13:44. Only 13:20
+        # to 13:24 and what follows 13:44 were watched.
+        backup = self.away_twice(
+            [
+                ['13:20', '13:22', '13:24'],
+                ['13:44', '13:49', '13:54', '13:59', '14:04', '14:09'],
+            ]
+        )
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/create'), []
+        )
+        self.assertEqual(
+            self.state()['stale_from']['front_door'],
+            {'newest': '2026-12-06T12:59:00+00:00', 'since': '2026-12-06T13:39:00+00:00'},
+        )
+        # 30 watched minutes without a segment: a stop, from the last segment
+        # moved on by both times away.
+        errors = backup.run_cycle(at('2026-12-06T14:10:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('for 31 minutes, since 2026-12-06 13:39', errors[0])
+
+    def test_a_restart_soon_after_a_long_time_away_counts_it_once(self):
+        # The re-check's probe P2: off from 13:00 to 14:00, and an update
+        # restart at 14:10, before Frigate has written again.
+        backup = self.away_twice(
+            [['14:00', '14:04', '14:08'], ['14:10', '14:15', '14:20', '14:25', '14:30']]
+        )
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/create'), []
+        )
+        errors = backup.run_cycle(at('2026-12-06T14:32:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('for 31 minutes, since 2026-12-06 14:01', errors[0])
+
+        # Frigate writes again: the moved "since" is forgotten.
+        self.segment(at('2026-12-06T14:32:00'))
+        self.assertEqual(backup.run_cycle(at('2026-12-06T14:34:00')), [])
+        self.assertEqual(self.state()['stale_from'], {})
+
     def test_a_long_catch_up_moves_the_heartbeat_with_each_hour(self):
         # Five hours to copy after a stop, each taking ten minutes by the
         # clock: the heartbeat follows the clock, so a restart part way
@@ -1684,6 +1740,67 @@ class RetentionRuns(BackupTest):
         self.assertIn('Leaving out 3 file(s) past the retention', self.output.getvalue())
         for path in paths:
             self.assertTrue(os.path.exists(path), path)
+
+    def rmdirs(self, backup):
+        """Counts `backup`'s rmdirs calls."""
+        calls = []
+        real = backup.rclone
+
+        def rclone(*args, **kwargs):
+            if args[0] == 'rmdirs':
+                calls.append(args[1])
+            return real(*args, **kwargs)
+
+        backup.rclone = rclone
+        return calls
+
+    def test_a_run_that_deletes_nothing_removes_no_folders(self):
+        # The re-check's probe P3: every delete refused, in six date folders.
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        for day in range(20, 26):
+            self.place('front_door', f'2026-11-{day}', '09h.mp4')
+        backup = self.refusing(self.backup(retention_days=1), lambda path: True)
+        calls = self.rmdirs(backup)
+        self.assertEqual(len(backup.run_cycle(at('2026-12-06T13:00:00'))), 1)
+        self.assertEqual(calls, [])
+
+    def test_once_enough_is_set_aside_a_run_that_deletes_nothing_waits_a_day(self):
+        # One file is set aside already, which is as many as this test lets be
+        # before the remote is said to refuse every delete. Then three more
+        # come due, and every delete is refused.
+        self.place('front_door', '2026-12-06', '10h.mp4')
+        self.place('front_door', '2026-11-19', '09h.mp4')
+        paths = [self.place('front_door', f'2026-11-{day}', '09h.mp4') for day in (20, 21, 22)]
+        refuse = [True]
+        backup = self.refusing(self.backup(retention_days=1), lambda path: refuse[0])
+        backup.state['retention_stuck'] = {
+            'front_door/2026-11-19/09h.mp4': '2026-12-10T00:00:00+00:00'
+        }
+        calls = self.rmdirs(backup)
+        with unittest.mock.patch.object(fb, 'RETENTION_STUCK_WARN', 1):
+            errors = backup.run_cycle(at('2026-12-06T13:00:00'))
+            self.assertEqual(len(errors), 1)
+            self.assertIn('3 not deleted', errors[0])
+            self.assertIn('1 file(s) past the retention are set aside', errors[0])
+            # Nothing struck or set aside, so the state does not grow, and the
+            # run is done for the day rather than failing every hour.
+            state = self.state()
+            self.assertEqual(state['retention_strikes'], {})
+            self.assertEqual(list(state['retention_stuck']), ['front_door/2026-11-19/09h.mp4'])
+            self.assertEqual(state['last_retention'], '2026-12-06')
+            self.assertEqual(backup.run_cycle(at('2026-12-06T14:00:00')), [])
+            self.assertEqual(calls, [])
+            for path in paths:
+                self.assertTrue(os.path.exists(path), path)
+
+            # The next day tries again, and once deletes work, they go. The
+            # file set aside waits for its retry, and the warning stays.
+            refuse[0] = False
+            errors = backup.run_cycle(at('2026-12-07T13:00:00'))
+            self.assertEqual(len(errors), 1)
+            self.assertNotIn('not deleted', errors[0])
+        for path in paths:
+            self.assertFalse(os.path.exists(path), path)
 
     def test_a_delete_that_fails_part_way_sets_nothing_aside_at_once(self):
         # The reviewer's probe: half of a run's files fail for a passing
