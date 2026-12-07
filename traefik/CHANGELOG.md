@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2](https://github.com/kanso-labs/home-assistant-applications/compare/traefik-v1.1.1...traefik-v1.1.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* update dependency traefik/traefik to v3.8.1 ([#1281](https://github.com/kanso-labs/home-assistant-applications/issues/1281)) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+
+
+### Upstream changes
+
+* **v3.8.1:** [**acme** Bump github.com/go-acme/lego/v5 to v5.8.2 ( ldez)](https://github.com/traefik/traefik/pull/14413) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**fastproxy** Do not block FastProxy requests waiting for the response headers ( kevinpollet)](https://github.com/traefik/traefik/pull/14308) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**http3** Bump github.com/quic-go/quic-go to v0.66.0 ( jnoordsij)](https://github.com/traefik/traefik/pull/14373) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**k8s** Fix crossProviderNamespaces default in documentation ( kevinpollet)](https://github.com/traefik/traefik/pull/14399) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**k8s/crd, k8s/gatewayapi** Consider endpoints with a nil ready condition as ready ( zl86790)](https://github.com/traefik/traefik/pull/14223) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**k8s/ingress, k8s/crd, k8s/gatewayapi** Reject cross-provider references when crossProviderNamespaces is empty ( youkoulayley)](https://github.com/traefik/traefik/pull/14384) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**k8s/ingress** Fallback to ClusterIP when published service has no ExternalIPs ( goingforstudying-ctrl)](https://github.com/traefik/traefik/pull/13357) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**kv** Bump go.etcd.io/etcd modules to v3.7.4 ( amazon7737)](https://github.com/traefik/traefik/pull/14429) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**metrics** Fix open connections gauge with StatsD and InfluxDB2 ( rtribotte)](https://github.com/traefik/traefik/pull/14374) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**middleware, service** Warn on unlimited body buffering in mirroring, failover and forwardAuth ( kunalvirwal)](https://github.com/traefik/traefik/pull/14415) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**plugins** Document Yaegi v2 opt-in on the Extend Traefik page ( nmengin)](https://github.com/traefik/traefik/pull/14368) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**plugins** Resolve WASM plugin mounts with os.Root ( juliens)](https://github.com/traefik/traefik/pull/14435) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**server** Fix TLS options shared across routers on the same entry point ( kevinpollet)](https://github.com/traefik/traefik/pull/14421) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**service** Warn when a mirroring service has no maxBodySize limit ( kunalvirwal)](https://github.com/traefik/traefik/pull/14416) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**tls, file** Do not ignore unreadable CA files ( youkoulayley)](https://github.com/traefik/traefik/pull/14430) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**tls** Fix panic when serving a nil default TLS certificate ( lingyicute)](https://github.com/traefik/traefik/pull/14407) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [**tls** Support post-quantum curve preferences and warn when none is set ( rtribotte)](https://github.com/traefik/traefik/pull/14453) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [Add v3.8 to supported version docs ( jnoordsij)](https://github.com/traefik/traefik/pull/14369) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [Document that the Forwarded header is passed through unchanged ( emilevauge)](https://github.com/traefik/traefik/pull/14385) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+* **v3.8.1:** [Update active support end date for v3.7 ( kevinpollet)](https://github.com/traefik/traefik/pull/14370) ([b9e8a1a](https://github.com/kanso-labs/home-assistant-applications/commit/b9e8a1a640e7d58b808349820ae5a0a0e78bbbcb))
+
 ## [1.1.1](https://github.com/kanso-labs/home-assistant-applications/compare/traefik-v1.1.0...traefik-v1.1.1) (2026-11-25)
 
 
