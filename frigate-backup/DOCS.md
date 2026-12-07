@@ -464,6 +464,21 @@ begun, `waiting` once it is on and before the first cycle that leaves it time,
 way, and `finished` for good once it is done. The counts are empty until it
 begins.
 
+### The notifications' language
+
+Home Assistant shows a persistent notification exactly as it was sent, so the
+application writes its notifications in Home Assistant's own language, the one
+set under **Settings** > **System** > **General**. Brazilian Portuguese and
+English are written so far, and any other language gets English. The language is
+read when the application starts, and again in every cycle that raises a
+notification, so a change reaches the next one without a restart. A notification
+already shown is replaced in place, in the new language. When Home Assistant
+does not answer, the last language it gave is kept.
+
+What the notifications quote from the log, such as the last error, stays in
+English, as the log does. The names of the bold notifications above are their
+English titles.
+
 ## Storage
 
 | Path                        | Access     | Holds                                                               |

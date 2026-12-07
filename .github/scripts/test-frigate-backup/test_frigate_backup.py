@@ -19,6 +19,7 @@ import io
 import json
 import os
 import shutil
+import string
 import struct
 import subprocess
 import sys
@@ -206,7 +207,12 @@ class SupervisorHandler(Quiet):
     def do_GET(self):
         self.server.owner.calls.append(('GET', self.path, None))
         if self.path == '/core/api/config':
-            return self.reply(200, json.dumps({'time_zone': ZONE}).encode())
+            owner = self.server.owner
+            if owner.language is None:
+                return self.reply(503, b'{}')
+            return self.reply(
+                200, json.dumps({'language': owner.language, 'time_zone': ZONE}).encode()
+            )
         self.reply(404, b'{}')
 
     def do_POST(self):
@@ -221,6 +227,8 @@ class FakeSupervisor(Server):
     def __init__(self):
         self.calls = []
         self.headers = []
+        # Home Assistant's language, or None for a config it does not serve.
+        self.language = 'en'
         super().__init__(SupervisorHandler)
 
     def posts(self, path):
@@ -697,6 +705,98 @@ class Status(BackupTest):
         self.assertEqual(sensor['attributes']['lag_minutes'], 0)
         self.assertIsNone(sensor['attributes']['failing_since'])
         self.assertIn('missing', sensor['attributes']['last_error'])
+
+
+class Language(BackupTest):
+    """The notifications are written in Home Assistant's language."""
+
+    def created(self):
+        return self.supervisor.posts('/core/api/services/persistent_notification/create')
+
+    def failing(self, backup, minutes=(11, 21, 42)):
+        """Has every copy fail from 13:11, so the backup is failing at 13:42."""
+        self.minutes(at('2026-12-06T13:00:00'), 3)
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        backup.settings.remote = 'missing:Frigate'
+        for minute in minutes:
+            self.segment(at(f'2026-12-06T13:{minute - 1:02}:00'))
+            backup.run_cycle(at(f'2026-12-06T13:{minute}:00'))
+
+    def test_every_language_says_everything_english_does(self):
+        for language, texts in fb.NOTIFICATIONS.items():
+            self.assertEqual(set(texts), set(fb.NOTIFICATIONS['en']), language)
+            for key, text in texts.items():
+                english = fb.NOTIFICATIONS['en'][key]
+                self.assertEqual(self.fields(text), self.fields(english), f'{language} {key}')
+
+    @staticmethod
+    def fields(text):
+        return {name for _, name, _, _ in string.Formatter().parse(text) if name}
+
+    def test_the_failing_notification_in_brazilian_portuguese(self):
+        self.supervisor.language = 'pt-BR'
+        self.failing(self.backup())
+        created = self.created()
+        self.assertEqual([c['notification_id'] for c in created], [fb.NOTIFICATION_ID])
+        self.assertEqual(created[0]['title'], 'O Frigate Backup está falhando')
+        self.assertTrue(
+            created[0]['message'].startswith(
+                'As gravações não chegam a missing:Frigate desde 2026-12-06T13:11:00+00:00. '
+                'O último erro foi: '
+            ),
+            created[0]['message'],
+        )
+        # The error itself is the log's, in English.
+        self.assertIn('Copying the segments of front_door', created[0]['message'])
+        self.assertIn('Writing the notifications in pt-BR', self.output.getvalue())
+
+    def test_a_change_of_language_needs_no_restart(self):
+        backup = self.backup()
+        self.failing(backup)
+        self.assertEqual(self.created()[-1]['title'], 'Frigate Backup is failing')
+        self.supervisor.language = 'pt-BR'
+        self.segment(at('2026-12-06T13:49:00'))
+        backup.run_cycle(at('2026-12-06T13:50:00'))
+        created = self.created()
+        self.assertEqual(created[-1]['title'], 'O Frigate Backup está falhando')
+        # The same notification, replaced in place.
+        self.assertEqual({c['notification_id'] for c in created}, {fb.NOTIFICATION_ID})
+
+    def test_any_other_language_gets_english(self):
+        for language in ('de', 'pt', 'en-GB'):
+            with self.subTest(language=language):
+                self.supervisor.language = language
+                backup = self.backup()
+                backup.run_cycle(at('2026-12-06T13:02:00'))
+                self.assertEqual(backup.text('failing_title'), 'Frigate Backup is failing')
+
+    def test_without_an_answer_the_last_language_is_kept(self):
+        self.supervisor.language = 'pt-BR'
+        backup = self.backup()
+        backup.run_cycle(at('2026-12-06T13:02:00'))
+        self.supervisor.language = None
+        backup.run_cycle(at('2026-12-06T13:04:00'))
+        self.assertEqual(backup.text('failing_title'), 'O Frigate Backup está falhando')
+        # And English when Home Assistant has never answered.
+        self.assertEqual(self.backup().text('failing_title'), 'Frigate Backup is failing')
+
+    def test_the_video_notification_in_brazilian_portuguese(self):
+        self.supervisor.language = 'pt-BR'
+        thirteen = at('2026-12-06T13:00:00')
+        self.minutes(thirteen, 3)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.frigate.mode = 'fail'
+        self.backup().run_cycle(at('2026-12-07T14:10:00'))
+        created = self.created()
+        self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID])
+        self.assertEqual(created[0]['title'], 'O Frigate Backup não está criando os vídeos por hora')
+        self.assertEqual(
+            created[0]['message'],
+            'Não foi possível criar o vídeo por hora de front_door em 2026-12-06 às 13:00 UTC '
+            '(tentativas encerradas um dia depois do fim da hora). Os segmentos de 10 segundos estão '
+            f'seguros em test:{self.remote_root}/Frigate/segments e ficam lá até a retenção '
+            'apagá-los. O log do aplicativo diz o motivo.',
+        )
 
 
 class Retention(BackupTest):
@@ -2677,6 +2777,29 @@ class Backfill(BackupTest):
         self.assertEqual(self.backup(backfill=False).run_cycle(at('2026-12-06T13:07:00')), [])
         self.assertNotIn('backfill', self.state())
         self.assertEqual(self.frigate.asked, [])
+
+    def test_the_final_notification_in_brazilian_portuguese(self):
+        self.supervisor.language = 'pt-BR'
+        self.place(*os.path.relpath(self.video(at('2026-12-06T10:00:00')), self.remote()).split('/'))
+        self.frigate.untracked.add(('front_door', '2026-12-06T11'))
+        for minute in ('13:05', '13:07'):
+            self.backup().run_cycle(at(f'2026-12-06T{minute}:00'))
+        self.assertEqual(self.progress()['status'], 'finished')
+        finished = self.finished()
+        self.assertEqual(len(finished), 1)
+        self.assertEqual(
+            finished[0]['title'], 'O Frigate Backup terminou de copiar as gravações anteriores'
+        )
+        remote = f'test:{self.remote_root}/Frigate'
+        self.assertEqual(
+            finished[0]['message'],
+            'O Frigate Backup terminou de copiar as gravações que o Frigate tinha de antes de '
+            f'2026-12-06 às 12:00 UTC. 1 hora(s) foram para {remote}, e 1 foram ignoradas: '
+            '1 já estavam no remoto. O Frigate não tem mais registro de 1 hora(s) cujos '
+            'arquivos ainda estavam no disco dele, então não é possível criar vídeos delas, e '
+            f'os segmentos de 10 segundos foram para {remote}/segments: front_door em '
+            '2026-12-06 às 11:00 UTC. Nenhuma falhou.',
+        )
 
     def test_the_sensor_attributes(self):
         self.backup(backfill=False).run_cycle(self.START)
