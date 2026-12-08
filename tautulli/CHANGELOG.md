@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3](https://github.com/kanso-labs/home-assistant-applications/compare/tautulli-v1.0.2...tautulli-v1.0.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* update dependency tautulli/tautulli to v2.19.2 ([#1289](https://github.com/kanso-labs/home-assistant-applications/issues/1289)) ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+
+
+### Upstream changes
+
+* **v2.19.2:** [Change: Prefer X-Api-Key to apikey query parameter when both are provided. (Thanks pkoenig10)](https://github.com/Tautulli/Tautulli/issues/2921) ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** [Fix: Notifications not sending after being idle.](https://github.com/Tautulli/Tautulli/issues/2928) ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** [New: Wiki moved to &lt;](https://docs.tautulli.com&gt;) ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Change: Only upload poster images to image hosting when required. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: edit_user API command not updating friendly_name when it is the same as the username. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: Export Level 9 blocking fields it does not export. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: get_history API command with a comma separated list of guids returning incorrect results. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: get_home_stats API command most_concurrent stats not filtering by user_id and section_id. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: get_logs API command incorrectly applying sort order. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: get_stream_data API command incorrectly returning current_session as as true for history items. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: Incorrect platform, stream type and resolution durations when grouping is enabled. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: Limit the /image routes to the images folder. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: Most Active Platforms statistics card showing incorrect durations when grouping is enabled. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: User playlist export missing track and video fields. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** Fix: Various 500 errors and incorrect data returned when bad/unknown parameters are provided. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** New: get_newsletter_log API command now accepts newsletter_id and notify_action parameters. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+* **v2.19.2:** New: get_notification_log API command now accepts notifier_id and notify_action parameters. ([2a113f5](https://github.com/kanso-labs/home-assistant-applications/commit/2a113f54b894e64724b8ddef503fbe4047683d39))
+
 ## [1.0.2](https://github.com/kanso-labs/home-assistant-applications/compare/tautulli-v1.0.1...tautulli-v1.0.2) (2026-12-04)
 
 
