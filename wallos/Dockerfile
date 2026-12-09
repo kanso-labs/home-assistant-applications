@@ -52,12 +52,16 @@ RUN \
   && mv /tmp/bashio/lib /usr/lib/bashio \
   && ln -s /usr/lib/bashio/bashio /usr/bin/bashio \
   \
-  `# Upstream's schedule is /etc/cron.d/cronjobs, run by dcron. dcron cannot` \
-  `# be an s6 service: in the foreground it moves itself into a new process` \
-  `# group, which a session leader may not do, and s6 starts every service as` \
-  `# one. BusyBox's crond, already in the image, runs it instead, from root's` \
-  `# crontab. Reading the file rather than trusting the crontab upstream` \
-  `# installs from it fails the build if upstream ever moves it.` \
+  `# Upstream's schedule is /etc/wallos/cronjobs, which its startup.sh installs` \
+  `# as root's crontab for dcron each time it starts. It was /etc/cron.d/cronjobs` \
+  `# until Wallos 6.0.1 moved it, because dcron read it from there as well as` \
+  `# from the crontab and ran every job twice. dcron cannot be an s6 service: in` \
+  `# the foreground it moves itself into a new process group, which a session` \
+  `# leader may not do, and s6 starts every service as one. BusyBox's crond,` \
+  `# already in the image, runs the schedule instead, from root's crontab. The` \
+  `# image no longer holds upstream's schedule in any crontab, since startup.sh` \
+  `# never runs here, so the file is read by name, and the build fails if` \
+  `# upstream moves it again.` \
   `#` \
   `# Each job's output is sent to the application's log rather than a file` \
   `# inside the container, where nobody looking from Home Assistant would` \
@@ -69,8 +73,14 @@ RUN \
   `# for Wallos's latest release, for a dashboard notice that cannot install` \
   `# it, when a new version only ever arrives as an application update.` \
   && sed -E '/checkforupdates\.php/d; s#>> /var/log/cron/[^ ]+ 2>&1$#2>\&1 | awk 1#' \
-    /etc/cron.d/cronjobs > /etc/crontabs/root \
+    /etc/wallos/cronjobs > /etc/crontabs/root \
   && chmod 0600 /etc/crontabs/root \
+  `# A schedule whose lines no longer match would otherwise build without a` \
+  `# word: the jobs would write to files nobody reads, or the version check` \
+  `# would be back. So the build fails unless the jobs are there, none still` \
+  `# writes to a file, and the version check is gone.` \
+  && grep -q 'sendnotifications\.php 2>&1 | awk 1$' /etc/crontabs/root \
+  && ! grep -q -e '/var/log/cron' -e 'checkforupdates' /etc/crontabs/root \
   \
   && rm -f -r \
     /tmp/*

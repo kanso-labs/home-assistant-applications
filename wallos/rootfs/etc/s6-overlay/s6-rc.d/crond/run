@@ -10,7 +10,10 @@ cd /var/www/html || bashio::exit.nok 'The application directory is missing'
 # Upstream's startup.sh runs these at every start as well as on their schedule,
 # so a Wallos that was stopped when one was due still catches up. Like the
 # scheduled jobs, they run as root. A failure is left in the log rather than
-# stopping cron, since the next scheduled run tries again.
+# stopping cron, since the next scheduled run tries again. Each gets the five
+# minutes upstream gives it, as on the schedule, so that an exchange rate
+# service that never answers cannot keep cron from starting, and with it every
+# notification.
 #
 # It runs checkforupdates as well, which is left out here, as it is from the
 # schedule. That asks GitHub for Wallos's latest release, for a dashboard notice
@@ -19,7 +22,7 @@ cd /var/www/html || bashio::exit.nok 'The application directory is missing'
 bashio::log.info 'Bringing payment dates and exchange rates up to date...'
 for job in updatenextpayment updateexchange; do
   # The jobs end without a newline, which awk adds, as it does on the schedule.
-  php "endpoints/cronjobs/${job}.php" 2>&1 | awk 1 \
+  timeout 300 php "endpoints/cronjobs/${job}.php" 2>&1 | awk 1 \
     || bashio::log.warning "The ${job} job failed. Cron runs it again on schedule."
 done
 
