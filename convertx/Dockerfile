@@ -33,7 +33,7 @@ ARG BASHIO_VERSION=0.20.0
 # fails at the install below if that stops being true. One version covers both
 # architectures.
 # renovate: datasource=deb depName=nginx registryUrl=https://nginx.org/packages/mainline/debian?suite=trixie&components=nginx&binaryArch=amd64
-ARG NGINX_VERSION=1.31.10-1~trixie
+ARG NGINX_VERSION=1.31.11-1~trixie
 
 # hadolint ignore=DL3008
 RUN \
