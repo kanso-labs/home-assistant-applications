@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.8](https://github.com/kanso-labs/home-assistant-applications/compare/immich-v1.1.7...immich-v1.1.8) (2026-12-09)
+
+
+### Dependencies
+
+* update valkey/valkey docker tag to v9.2.2 ([#1296](https://github.com/kanso-labs/home-assistant-applications/issues/1296)) ([8cbb0fe](https://github.com/kanso-labs/home-assistant-applications/commit/8cbb0feba8f20a8915d6e092f8d527a8ebf3b3a0))
+
 ## [1.1.7](https://github.com/kanso-labs/home-assistant-applications/compare/immich-v1.1.6...immich-v1.1.7) (2026-11-28)
 
 

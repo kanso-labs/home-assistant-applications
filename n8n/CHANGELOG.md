@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.5](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.4...n8n-v1.9.5) (2026-12-09)
+
+
+### Dependencies
+
+* update node.js to v24.24.0 ([#1297](https://github.com/kanso-labs/home-assistant-applications/issues/1297)) ([4b946e2](https://github.com/kanso-labs/home-assistant-applications/commit/4b946e24a5a58f9b9c968082847b623617fc7111))
+
 ## [1.9.4](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.3...n8n-v1.9.4) (2026-12-07)
 
 
