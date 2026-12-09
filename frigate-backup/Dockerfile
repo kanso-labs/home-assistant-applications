@@ -13,7 +13,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG BUILD_ARCH=amd64
 ARG BUILD_VERSION=dev
 # renovate: datasource=github-releases depName=rclone/rclone
-ARG RCLONE_VERSION=1.76.0
+ARG RCLONE_VERSION=1.76.1
 
 # The fingerprint of the key rclone's releases are signed with, Nick
 # Craig-Wood's, as https://rclone.org/release_signing/ gives it. The key itself
