@@ -38,7 +38,7 @@ COPY patches/*.patch /usr/src/
 
 # Setup base
 # renovate: datasource=pypi depName=certbot
-ARG CERTBOT_VERSION=5.10.0
+ARG CERTBOT_VERSION=5.11.0
 # renovate: datasource=github-releases depName=NginxProxyManager/nginx-proxy-manager
 ARG NGINX_PROXY_MANAGER_VERSION=2.17.1
 # Nginx comes from nginx.org's repository and Node.js from NodeSource's, both
