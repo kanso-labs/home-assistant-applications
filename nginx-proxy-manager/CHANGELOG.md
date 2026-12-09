@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.5](https://github.com/kanso-labs/home-assistant-applications/compare/nginx-proxy-manager-v1.2.4...nginx-proxy-manager-v1.2.5) (2026-12-09)
+
+
+### Dependencies
+
+* update dependency certbot to v5.11.0 ([#1291](https://github.com/kanso-labs/home-assistant-applications/issues/1291)) ([321337b](https://github.com/kanso-labs/home-assistant-applications/commit/321337bfc40907b3674e2c95e75f706b922f9fc2))
+* update dependency nodejs to v22.24.0-1nodesource1 ([#1300](https://github.com/kanso-labs/home-assistant-applications/issues/1300)) ([2e227e2](https://github.com/kanso-labs/home-assistant-applications/commit/2e227e28d8299a0d7cd81ee94aed6107f1ecf379))
+
 ## [1.2.4](https://github.com/kanso-labs/home-assistant-applications/compare/nginx-proxy-manager-v1.2.3...nginx-proxy-manager-v1.2.4) (2026-11-25)
 
 
