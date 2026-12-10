@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.7](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.6...n8n-v1.9.7) (2026-12-10)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.9 ([#1307](https://github.com/kanso-labs/home-assistant-applications/issues/1307)) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+
+
+### Upstream changes
+
+* **v2.50.9:** [**core:** Invalidate project-owner cache when global roles change](https://github.com/n8n-io/n8n/issues/46933) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+* **v2.50.9:** [**core:** Release Postgres connection when session setup fails](https://github.com/n8n-io/n8n/issues/46251) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+* **v2.50.9:** [**core:** Support OTEL_TRACES_SAMPLER to choose the OpenTelemetry sampler](https://github.com/n8n-io/n8n/issues/46605) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+* **v2.50.9:** [**editor:** Collapse resolved rules in the migration report by default](https://github.com/n8n-io/n8n/issues/46705) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+* **v2.50.9:** [**editor:** Leave hidden archived workflows out of migration rule quick filter counts](https://github.com/n8n-io/n8n/issues/46556) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+* **v2.50.9:** [**editor:** Render shared and global credential indicators as badges](https://github.com/n8n-io/n8n/issues/46848) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+* **v2.50.9:** [**editor:** Show resolved rules in their own section of the migration report](https://github.com/n8n-io/n8n/issues/46642) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+* **v2.50.9:** [Bump mysql2, alasql, brace-expansion, domutils and markdown-it](https://github.com/n8n-io/n8n/issues/46677) ([f0f89fa](https://github.com/kanso-labs/home-assistant-applications/commit/f0f89faaece683b2a3bdb1d1d4959df323239c5e))
+
 ## [1.9.6](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.5...n8n-v1.9.6) (2026-12-09)
 
 
