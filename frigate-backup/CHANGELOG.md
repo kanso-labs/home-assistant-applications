@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.4.0...frigate-backup-v0.4.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* update dependency rclone/rclone to v1.76.1 ([#1305](https://github.com/kanso-labs/home-assistant-applications/issues/1305)) ([81796b5](https://github.com/kanso-labs/home-assistant-applications/commit/81796b5f487e1f5ca46b5a61143798988ff8dbf9))
+
 ## [0.4.0](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.3.1...frigate-backup-v0.4.0) (2026-12-07)
 
 
