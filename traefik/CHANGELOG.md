@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.3](https://github.com/kanso-labs/home-assistant-applications/compare/traefik-v1.1.2...traefik-v1.1.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* update dependency traefik/traefik to v3.8.2 ([#1311](https://github.com/kanso-labs/home-assistant-applications/issues/1311)) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+
+
+### Upstream changes
+
+* **v3.8.2:** [**acme** Bump github.com/go-acme/lego/v5 to v5.9.0 ( ldez)](https://github.com/traefik/traefik/pull/14467) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+* **v3.8.2:** [**otel** Use By unit for OpenTelemetry bytes metrics ( rtribotte)](https://github.com/traefik/traefik/pull/14464) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+* **v3.8.2:** [**plugins** Bump github.com/tetratelabs/wazero to v1.12.0 ( ump45nose)](https://github.com/traefik/traefik/pull/14502) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+* **v3.8.2:** [**plugins** Bump Go toolchain to go1.27.5 and yaegi/v2 to v2.0.2 ( kevinpollet)](https://github.com/traefik/traefik/pull/14496) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+* **v3.8.2:** [**tls, service** Add TLS options to servers transport ( rtribotte)](https://github.com/traefik/traefik/pull/14468) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+* **v3.8.2:** [**tls, service** Add TLS options to TCP servers transport ( rtribotte)](https://github.com/traefik/traefik/pull/14504) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+* **v3.8.2:** [**tls** Document servers transport options affecting post-quantum key exchange ( rtribotte)](https://github.com/traefik/traefik/pull/14462) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+* **v3.8.2:** [Link the official Docker image in README ( amazon7737)](https://github.com/traefik/traefik/pull/14480) ([b6e72b5](https://github.com/kanso-labs/home-assistant-applications/commit/b6e72b51c69dda2d2775eccbe5f9e631408dc291))
+
 ## [1.1.2](https://github.com/kanso-labs/home-assistant-applications/compare/traefik-v1.1.1...traefik-v1.1.2) (2026-12-07)
 
 
