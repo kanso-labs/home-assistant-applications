@@ -15,7 +15,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG BUILD_ARCH=amd64
 ARG BUILD_VERSION=dev
 # renovate: datasource=github-releases depName=morpheus65535/bazarr
-ARG BAZARR_VERSION=1.6.2
+ARG BAZARR_VERSION=1.6.3
 # Bazarr runs UnRAR on archives downloaded from subtitle providers, which is
 # untrusted input, so it is kept current. RARLAB publishes no feed or
 # repository; the rarlab datasource in .github/renovate.json reads its download
