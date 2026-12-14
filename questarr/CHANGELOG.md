@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.1.0...questarr-v1.1.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* update ghcr.io/doezer/questarr docker tag to v1.7.1 ([#1328](https://github.com/kanso-labs/home-assistant-applications/issues/1328)) ([df13c31](https://github.com/kanso-labs/home-assistant-applications/commit/df13c31c30298480bf9b4dbce00f24ae7d54cb3c))
+
+
+### Upstream changes
+
+* **v1.7.1:** [**Non-root containers**: Questarr exited right after startup when the container ran as a user other than `questarr` (for example uid 568 on TrueNAS), because the server log could not be created in `/…](https://github.com/Doezer/Questarr/issues/1541) ([df13c31](https://github.com/kanso-labs/home-assistant-applications/commit/df13c31c30298480bf9b4dbce00f24ae7d54cb3c))
+* **v1.7.1:** [GitHub Container Registry](https://github.com/Doezer/Questarr/pkgs/container/questarr) ([df13c31](https://github.com/kanso-labs/home-assistant-applications/commit/df13c31c30298480bf9b4dbce00f24ae7d54cb3c))
+
+
+### Dependencies
+
+* update dependency unrar to v7.3.3 ([#1329](https://github.com/kanso-labs/home-assistant-applications/issues/1329)) ([93d21e6](https://github.com/kanso-labs/home-assistant-applications/commit/93d21e60fbd5d834b0c65ef2c83d24a970b03b01))
+
 ## [1.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.0.3...questarr-v1.1.0) (2026-12-14)
 
 

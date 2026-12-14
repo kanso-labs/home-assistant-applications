@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.9](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.8...n8n-v1.9.9) (2026-12-14)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.11 ([#1325](https://github.com/kanso-labs/home-assistant-applications/issues/1325)) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+
+
+### Upstream changes
+
+* **v2.50.10:** [**core, editor:** Log OAuth2 provider error details and show failure](https://github.com/n8n-io/n8n/issues/46979) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core, editor:** Remove the legacy expression fallback in the editor](https://github.com/n8n-io/n8n/issues/47101) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core, editor:** Show preview not available when no expression](https://github.com/n8n-io/n8n/issues/47059) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core:** Evaluate $items natively](https://github.com/n8n-io/n8n/issues/47018) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core:** Run a published agent as its service account](https://github.com/n8n-io/n8n/issues/46992) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core:** Send an audit event for each agent run](https://github.com/n8n-io/n8n/issues/47007) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core:** Stop an awaited sub-workflow when its parent is stopped](https://github.com/n8n-io/n8n/issues/47023) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core:** Stop the sub-workflows of a waiting parent when it is stopped](https://github.com/n8n-io/n8n/issues/47022) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**core:** Upgrade cron-parser to 5.10.7 and cap cron expression](https://github.com/n8n-io/n8n/issues/47106) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**editor:** Keep native expression evaluation enabled when QuickJS](https://github.com/n8n-io/n8n/issues/46847) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.10:** [**Microsoft SQL Node:** Update mssql to 12.8.4 and tedious to 20.4.4](https://github.com/n8n-io/n8n/issues/47004) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.11:** [**core:** Always pass explicit HTTP and HTTPS agents in OAuth2 token](https://github.com/n8n-io/n8n/issues/47207) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.11:** [**core:** Hide headers used by built-in authentication in Form Trig…](https://github.com/n8n-io/n8n/issues/47241) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.11:** [**core:** Hide headers used by built-in authentication in resume output of the Wait node](https://github.com/n8n-io/n8n/issues/47250) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.11:** [**core:** Hide headers used by built-in authentication in webhook node output](https://github.com/n8n-io/n8n/issues/47211) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.11:** [**editor:** Add vertical spacing above credential help banner](https://github.com/n8n-io/n8n/issues/47221) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+* **v2.50.11:** [**editor:** Prevent sign-in error notifications from stacking](https://github.com/n8n-io/n8n/issues/47263) ([64c09dd](https://github.com/kanso-labs/home-assistant-applications/commit/64c09dd7c8dbd4348dbd1b8fea70c6e5ca501e14))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.8 ([#1322](https://github.com/kanso-labs/home-assistant-applications/issues/1322)) ([6b87c00](https://github.com/kanso-labs/home-assistant-applications/commit/6b87c001fe77185009974397ced62095e94ac488))
+
 ## [1.9.8](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.7...n8n-v1.9.8) (2026-12-13)
 
 
