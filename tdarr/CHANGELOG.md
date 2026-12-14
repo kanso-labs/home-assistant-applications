@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0](https://github.com/kanso-labs/home-assistant-applications/compare/tdarr-v1.2.0...tdarr-v1.3.0) (2026-12-14)
+
+
+### Features
+
+* update ghcr.io/haveagitgat/tdarr docker tag to v3.13.00 ([#1330](https://github.com/kanso-labs/home-assistant-applications/issues/1330)) ([651ad45](https://github.com/kanso-labs/home-assistant-applications/commit/651ad4580d12e7a9e99bca092bbc6d489e9b3460))
+
 ## [1.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/tdarr-v1.1.0...tdarr-v1.2.0) (2026-12-09)
 
 

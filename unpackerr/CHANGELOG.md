@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1](https://github.com/kanso-labs/home-assistant-applications/compare/unpackerr-v2.3.0...unpackerr-v2.3.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* update dependency unpackerr/unpackerr to v1.1.1 ([#1327](https://github.com/kanso-labs/home-assistant-applications/issues/1327)) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+
+
+### Upstream changes
+
+* **v1.1.1:** [Add Arabic (ar) translation by A-AL-ANAZI](https://github.com/Unpackerr/unpackerr/pull/915) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Fix ntfy notifications that show the JSON payload by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/913) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Show Go template calls in the hook form help by davidnewhall](https://github.com/Unpackerr/unpackerr/pull/926) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update actions/setup-node action to v7.2.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/922) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update alpine Docker tag to v3.25 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/923) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency noble/hashes to v2.5.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/927) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency rapidoc to v15 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/929) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency svelte to v5.60.2 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/924) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency svelte-check to v4.7.9 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/918) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency sveltejs/vite-plugin-svelte to v7.3.3 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/916) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency types/node to v26.6.11 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/917) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency vite to v8.4.1 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/919) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update dependency vitest to v5.1.2 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/920) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update module code.cloudfoundry.org/bytefmt to v0.100.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/911) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update module github.com/dromara/carbon/v2 to v2.7.2 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/921) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update module golang.org/x/crypto to v0.60.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/925) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+* **v1.1.1:** [Update module golang.org/x/sys to v0.51.0 by renovatebot](https://github.com/Unpackerr/unpackerr/pull/928) ([dd038ee](https://github.com/kanso-labs/home-assistant-applications/commit/dd038ee97d5d6fe8cd56d54ef4f1dd94256d8c4b))
+
 ## [2.3.0](https://github.com/kanso-labs/home-assistant-applications/compare/unpackerr-v2.2.0...unpackerr-v2.3.0) (2026-11-30)
 
 

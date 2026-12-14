@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.10](https://github.com/kanso-labs/home-assistant-applications/compare/bazarr-v1.2.9...bazarr-v1.2.10) (2026-12-14)
+
+
+### Dependencies
+
+* update dependency unrar to v7.3.3 ([#1329](https://github.com/kanso-labs/home-assistant-applications/issues/1329)) ([93d21e6](https://github.com/kanso-labs/home-assistant-applications/commit/93d21e60fbd5d834b0c65ef2c83d24a970b03b01))
+
 ## [1.2.9](https://github.com/kanso-labs/home-assistant-applications/compare/bazarr-v1.2.8...bazarr-v1.2.9) (2026-12-14)
 
 
