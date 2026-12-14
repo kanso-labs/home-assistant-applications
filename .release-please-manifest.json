@@ -1,7 +1,7 @@
 {
   "authentik": "1.2.0",
   "avahi-publisher": "1.0.8",
-  "bazarr": "1.2.8",
+  "bazarr": "1.2.9",
   "bazarr-plus": "1.2.0",
   "byparr": "2.1.1",
   "clamav": "0.2.0",
@@ -26,7 +26,7 @@
   "profilarr": "1.3.8",
   "prowlarr": "2.1.1",
   "qbittorrent": "1.4.2",
-  "questarr": "1.0.3",
+  "questarr": "1.1.0",
   "radarr": "2.0.1",
   "seadexerr": "1.1.8",
   "seerr": "1.3.8",

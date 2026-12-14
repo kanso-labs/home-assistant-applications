@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.0.3...questarr-v1.1.0) (2026-12-14)
+
+
+### Features
+
+* update ghcr.io/doezer/questarr docker tag to v1.7.0 ([#1320](https://github.com/kanso-labs/home-assistant-applications/issues/1320)) ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+
+
+### Upstream changes
+
+* **v1.7.0:** **Automatic upgrades of owned games**: be notified, or let Questarr download a release whose name proves a newer version than yours. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Direct downloads**: new Real-Debrid, TorBox and AllDebrid downloaders, with hoster links you paste or pick up from RSS feeds, and FitGirl and DODI repacks as a built-in search source. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Discover**: a "Recommended for You" row built from your library. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Integrations**: signed outbound webhooks and admin API keys. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Library**: import games found in other folders, hourly auto rescan, RomM folder repair, Nintendo Switch and version detection, Steam library import, tags, game modes and personal screenshots. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Packaging**: macOS and Linux tarballs with checksums and an `install.sh` service installer, and Docker that runs as a fixed non-root user. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Play time and backlog**: session timer, Steam and Playnite play time, burn-down and finish-by goals, weekly and monthly backlog quests, a weighted Backlog Roulette, and achievements from Steam, Ret… ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Security**: dependency fixes (node-forge, engine.io, fast-xml-parser, minimatch, ws, cross-spawn) and an Apprise SSRF fix, all listed in the changelog. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** **Setup and care**: a setup wizard, a Diagnostics page, secret-free support reports, and Backup and restore. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** After an archive import, ClamAV also scans the extracted folder. A detection quarantines it and raises a Security Alert. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** Settings moved to one page per section under `/settings`; **Integrations** is now **Connections**. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** Take a backup first: **Activity → Backups** saves the database and `config.yaml`. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+* **v1.7.0:** The **Naming Pattern** now includes the platform folder. Existing installs keep their paths: saved patterns get `{Platform}/` added in front. ([669f091](https://github.com/kanso-labs/home-assistant-applications/commit/669f09126c2784fb1444ee194b91abede028329b))
+
 ## [1.0.3](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.0.2...questarr-v1.0.3) (2026-12-11)
 
 
