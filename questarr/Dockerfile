@@ -38,7 +38,7 @@ ARG NGINX_VERSION=1.30.9-r0
 # tarball's version.hpp says which a bump is, and the build below fails on a
 # beta.
 # renovate: datasource=custom.rarlab depName=unrar
-ARG UNRAR_VERSION=7.2.7
+ARG UNRAR_VERSION=7.3.3
 
 # s6-overlay has to come up as root. The image sets no user of its own: it runs
 # as root and drops to the questarr user in its entrypoint, which /init
