@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.9](https://github.com/kanso-labs/home-assistant-applications/compare/immich-v1.1.8...immich-v1.1.9) (2026-12-17)
+
+
+### Bug Fixes
+
+* update immich to v3.4.3 ([#1147](https://github.com/kanso-labs/home-assistant-applications/issues/1147)) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+
+
+### Upstream changes
+
+* **v3.4.2:** [fix: filename alignment detail panel by danieldietzler](https://github.com/immich-app/immich/pull/33240) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.2:** [fix: integrity report downloads by danieldietzler](https://github.com/immich-app/immich/pull/33239) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.2:** [fix: prometheus exporter listening by danieldietzler](https://github.com/immich-app/immich/pull/33450) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.2:** [fix(server): drop range=pc on vaapi by mertalev](https://github.com/immich-app/immich/pull/33262) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.2:** [fix(web): hash external styles for csp by bo0tzz](https://github.com/immich-app/immich/pull/33275) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.2:** [fix(web): hide slideshow play/pause without autoplay by jrasm91](https://github.com/immich-app/immich/pull/33219) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.2:** [fix(web): prevent duplicate combobox keys on unknown camera make by abdul-karim-mia](https://github.com/immich-app/immich/pull/33189) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.3:** [fix: prometheus exporter listening by danieldietzler](https://github.com/immich-app/immich/pull/33480) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+* **v3.4.3:** [fix(server): ignore exiftool json tags by jrasm91](https://github.com/immich-app/immich/pull/34126) ([24d4c9c](https://github.com/kanso-labs/home-assistant-applications/commit/24d4c9cca035cf3ceea7e65f12ef264f42cb7865))
+
 ## [1.1.8](https://github.com/kanso-labs/home-assistant-applications/compare/immich-v1.1.7...immich-v1.1.8) (2026-12-09)
 
 
