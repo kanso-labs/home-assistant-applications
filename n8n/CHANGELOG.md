@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.10](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.9...n8n-v1.9.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.12 ([#1336](https://github.com/kanso-labs/home-assistant-applications/issues/1336)) ([3ce336f](https://github.com/kanso-labs/home-assistant-applications/commit/3ce336f20a6b652369cdecc35ec113cd97af6e7b))
+* update dependency n8n to v2.50.14 ([#1345](https://github.com/kanso-labs/home-assistant-applications/issues/1345)) ([eb1d478](https://github.com/kanso-labs/home-assistant-applications/commit/eb1d47808a8db448964be65de511a842ef20ab23))
+* update dependency n8n to v2.50.15 ([#1351](https://github.com/kanso-labs/home-assistant-applications/issues/1351)) ([87b072c](https://github.com/kanso-labs/home-assistant-applications/commit/87b072c801c91f46ab84ff976223c21d3f21d2f6))
+
+
+### Upstream changes
+
+* **v2.50.12:** [**core:** Let the verified Brave Search package install again](https://github.com/n8n-io/n8n/issues/47434) ([3ce336f](https://github.com/kanso-labs/home-assistant-applications/commit/3ce336f20a6b652369cdecc35ec113cd97af6e7b))
+* **v2.50.12:** [**core:** Reject HTTP 200 OAuth2 token responses containing error](https://github.com/n8n-io/n8n/issues/47470) ([3ce336f](https://github.com/kanso-labs/home-assistant-applications/commit/3ce336f20a6b652369cdecc35ec113cd97af6e7b))
+* **v2.50.12:** [**core:** Show execution data to project viewers for project credentials](https://github.com/n8n-io/n8n/issues/47455) ([3ce336f](https://github.com/kanso-labs/home-assistant-applications/commit/3ce336f20a6b652369cdecc35ec113cd97af6e7b))
+* **v2.50.13:** [**core:** Keep a waiting sub-workflow's binary data readable](https://github.com/n8n-io/n8n/issues/47711) ([eb1d478](https://github.com/kanso-labs/home-assistant-applications/commit/eb1d47808a8db448964be65de511a842ef20ab23))
+* **v2.50.13:** [**core:** Restore OS package detection in the standard Alpine image](https://github.com/n8n-io/n8n/issues/47764) ([eb1d478](https://github.com/kanso-labs/home-assistant-applications/commit/eb1d47808a8db448964be65de511a842ef20ab23))
+* **v2.50.13:** [**core:** Stop parsing request input at the first type error](https://github.com/n8n-io/n8n/issues/47733) ([eb1d478](https://github.com/kanso-labs/home-assistant-applications/commit/eb1d47808a8db448964be65de511a842ef20ab23))
+* **v2.50.15:** [**core, editor:** Let users who can share credentials reveal executions that used a deleted credential](https://github.com/n8n-io/n8n/issues/47815) ([87b072c](https://github.com/kanso-labs/home-assistant-applications/commit/87b072c801c91f46ab84ff976223c21d3f21d2f6))
+* **v2.50.15:** [**core:** Cancel in-process sub-workflows at the worker drain deadline while queued jobs still run](https://github.com/n8n-io/n8n/issues/47833) ([87b072c](https://github.com/kanso-labs/home-assistant-applications/commit/87b072c801c91f46ab84ff976223c21d3f21d2f6))
+* **v2.50.15:** [**core:** Keep trigger files readable to a sub-workflow not awaited](https://github.com/n8n-io/n8n/issues/47880) ([87b072c](https://github.com/kanso-labs/home-assistant-applications/commit/87b072c801c91f46ab84ff976223c21d3f21d2f6))
+* **v2.50.15:** [Bump opentelemetry/resources to 2.12.1](https://github.com/n8n-io/n8n/issues/47818) ([87b072c](https://github.com/kanso-labs/home-assistant-applications/commit/87b072c801c91f46ab84ff976223c21d3f21d2f6))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.10 ([#1344](https://github.com/kanso-labs/home-assistant-applications/issues/1344)) ([f187e5e](https://github.com/kanso-labs/home-assistant-applications/commit/f187e5e57aeec2e665acf99ba6fdcd5c7d06f28c))
+* update dependency jdx/mise to v2026.12.9 ([#1334](https://github.com/kanso-labs/home-assistant-applications/issues/1334)) ([0523902](https://github.com/kanso-labs/home-assistant-applications/commit/0523902abe26afa4970c7bc5e401a11056065a0a))
+
 ## [1.9.9](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.8...n8n-v1.9.9) (2026-12-14)
 
 

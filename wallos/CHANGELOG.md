@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v2.0.0...wallos-v2.1.0) (2026-12-17)
+
+
+### Features
+
+* update bellamy/wallos docker tag to v6.2.0 ([#1340](https://github.com/kanso-labs/home-assistant-applications/issues/1340)) ([b215907](https://github.com/kanso-labs/home-assistant-applications/commit/b215907ba969cfacae1206a7e44cfc363406a1ec))
+
+
+### Upstream changes
+
+* **v6.2.0:** [**ui:** keep list view columns aligned when a subscription has no payment method](https://github.com/ellite/Wallos/commit/0db9201918d103550aa3e81b13389a25d2741578) ([b215907](https://github.com/kanso-labs/home-assistant-applications/commit/b215907ba969cfacae1206a7e44cfc363406a1ec))
+* **v6.2.0:** [api/users/register.php, no_users in login options, and registration shared by the page and the endpoint](https://github.com/ellite/Wallos/commit/0f40dbc3d04bb63aea56cdd5d7044c7e526324fc) ([b215907](https://github.com/kanso-labs/home-assistant-applications/commit/b215907ba969cfacae1206a7e44cfc363406a1ec))
+
 ## [2.0.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v1.2.1...wallos-v2.0.0) (2026-12-14)
 
 
