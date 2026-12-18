@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4](https://github.com/kanso-labs/home-assistant-applications/compare/traefik-v1.1.3...traefik-v1.1.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* update dependency traefik/traefik to v3.8.3 ([#1353](https://github.com/kanso-labs/home-assistant-applications/issues/1353)) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+
+
+### Upstream changes
+
+* **v3.8.3:** [**accesslogs** Add TLSCurve access log field ( jacobsee)](https://github.com/traefik/traefik/pull/12714) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**acme** Bump github.com/go-acme/lego/v5 to v5.10.0 ( ldez)](https://github.com/traefik/traefik/pull/14510) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**acme** Bump github.com/go-acme/lego/v5 to v5.10.1 ( ldez)](https://github.com/traefik/traefik/pull/14519) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**acme** Bump github.com/go-acme/lego/v5 to v5.10.3 ( ldez)](https://github.com/traefik/traefik/pull/14537) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**acme** Bump github.com/go-acme/lego/v5 to v5.10.3 ( rtribotte)](https://github.com/traefik/traefik/pull/14549) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**docker** Bump github.com/docker/cli to v29.10.2 ( jnoordsij)](https://github.com/traefik/traefik/pull/14514) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**k8s/gatewayapi** Support TLS options on Gateway listeners ( rtribotte)](https://github.com/traefik/traefik/pull/14539) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**logs, middleware, tcp** Change log level from ERROR to DEBUG for rejected IPs in TCP IPAllowList ( craftydomops)](https://github.com/traefik/traefik/pull/13586) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**metrics, otel** Use s unit for the OpenTelemetry last config reload success gauge ( kpdagrt22)](https://github.com/traefik/traefik/pull/14545) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**middleware, k8s/ingress-nginx** Derive the ingress-nginx auth identity headers from the request ( youkoulayley)](https://github.com/traefik/traefik/pull/14367) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**middleware** Avoid per-token allocations when parsing Accept-Encoding ( youkoulayley)](https://github.com/traefik/traefik/pull/14414) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**tls, k8s/gatewayapi** Support TLS options on BackendTLSPolicy ( rtribotte)](https://github.com/traefik/traefik/pull/14532) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**tls, server, tcp** Apply the entryPoint readTimeout to the TLS handshake of TCP routers ( rtribotte)](https://github.com/traefik/traefik/pull/14431) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**tls** Test and document ML-DSA certificates with mutual TLS ( Enucatl)](https://github.com/traefik/traefik/pull/14102) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+* **v3.8.3:** [**webui** Bump webui dependencies ( gndz07)](https://github.com/traefik/traefik/pull/14518) ([80afcea](https://github.com/kanso-labs/home-assistant-applications/commit/80afcea797e7a2ebb21321e52e4b8e2f40341384))
+
 ## [1.1.3](https://github.com/kanso-labs/home-assistant-applications/compare/traefik-v1.1.2...traefik-v1.1.3) (2026-12-11)
 
 
