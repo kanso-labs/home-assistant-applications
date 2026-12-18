@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.8.0...configarr-v1.9.0) (2026-12-18)
+
+
+### Features
+
+* update dependency raydak-labs/configarr to v1.42.0 ([#1356](https://github.com/kanso-labs/home-assistant-applications/issues/1356)) ([412b666](https://github.com/kanso-labs/home-assistant-applications/commit/412b666536ccb93462754e5922d2afed2c076282))
+* update dependency raydak-labs/configarr to v1.43.0 ([#1366](https://github.com/kanso-labs/home-assistant-applications/issues/1366)) ([147ed2e](https://github.com/kanso-labs/home-assistant-applications/commit/147ed2ed72e182927af9a29f7221f9c01bec18bb))
+
+
+### Upstream changes
+
+* **v1.42.0:** [**seerr:** add experimental Seerr support](https://github.com/raydak-labs/configarr/issues/669) ([412b666](https://github.com/kanso-labs/home-assistant-applications/commit/412b666536ccb93462754e5922d2afed2c076282))
+* **v1.43.0:** [redact HTTP error responses for download client requests](https://github.com/raydak-labs/configarr/issues/672) ([147ed2e](https://github.com/kanso-labs/home-assistant-applications/commit/147ed2ed72e182927af9a29f7221f9c01bec18bb))
+* **v1.43.0:** [support sensitive_fields for download client redaction](https://github.com/raydak-labs/configarr/issues/673) ([147ed2e](https://github.com/kanso-labs/home-assistant-applications/commit/147ed2ed72e182927af9a29f7221f9c01bec18bb))
+
 ## [1.8.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.7.0...configarr-v1.8.0) (2026-11-29)
 
 

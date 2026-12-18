@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.11](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.10...n8n-v1.9.11) (2026-12-18)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.16 ([#1361](https://github.com/kanso-labs/home-assistant-applications/issues/1361)) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+
+
+### Upstream changes
+
+* **v2.50.16:** [**core, AI Agent Node:** Handle multi-block auto-fix replies and deduplicate retried tool actions](https://github.com/n8n-io/n8n/issues/48083) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+* **v2.50.16:** [**core:** Abort and retry stalled Azure Blob requests](https://github.com/n8n-io/n8n/issues/47003) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+* **v2.50.16:** [**core:** Claim the next due scheduler task as soon as a run ends](https://github.com/n8n-io/n8n/issues/48067) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+* **v2.50.16:** [**core:** Match execution redaction to the run check in personal projects](https://github.com/n8n-io/n8n/issues/47947) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+* **v2.50.16:** [**core:** Rebuild Postgres pool when every connection stays stuck](https://github.com/n8n-io/n8n/issues/48055) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+* **v2.50.16:** [**editor:** Show which agent ran a workflow on the execution page](https://github.com/n8n-io/n8n/issues/48073) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+* **v2.50.16:** [**Google Sheets Trigger Node:** Offload XLSX parsing to a worker](https://github.com/n8n-io/n8n/issues/47944) ([c05a390](https://github.com/kanso-labs/home-assistant-applications/commit/c05a3906ba946958f66fe85c5af06abf4f7b42d6))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.11 ([#1359](https://github.com/kanso-labs/home-assistant-applications/issues/1359)) ([eb2edf9](https://github.com/kanso-labs/home-assistant-applications/commit/eb2edf96e1d782cb632773e15794eb4a228d4279))
+* update dependency jdx/mise to v2026.12.12 ([#1364](https://github.com/kanso-labs/home-assistant-applications/issues/1364)) ([2e67d83](https://github.com/kanso-labs/home-assistant-applications/commit/2e67d839a95094954a645ed66e2f33893e19029d))
+
 ## [1.9.10](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.9...n8n-v1.9.10) (2026-12-17)
 
 
