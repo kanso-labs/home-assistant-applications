@@ -278,6 +278,9 @@ restores the database along with the application.
 - **VectorChord** updates arrive the same way. Immich updates the extension and
   rebuilds its search indexes on the first start after one, so that start takes
   longer.
+- **pgvector** updates arrive the same way. Immich does not update pgvector's
+  extension while it runs on VectorChord, so this application updates it before
+  starting Immich, and the log says so. It takes no reindex.
 - **Valkey stays on 9.**
 
 ## Security

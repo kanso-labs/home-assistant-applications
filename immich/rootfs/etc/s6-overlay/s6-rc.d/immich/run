@@ -46,6 +46,26 @@ if ! "${pg_bin}/psql" --host="${socket_dir}" --username='postgres' \
     || bashio::exit.nok 'Could not create the Immich database'
 fi
 
+# Immich updates the vector extension it searches with, which here is
+# VectorChord, and leaves pgvector, whose types VectorChord stores its vectors
+# in, at whatever version first created it. A newer pgvector in the image then
+# runs under the older extension's SQL definitions until someone updates it by
+# hand, as pgvector's upgrade notes ask, so it is updated here, before Immich
+# starts. A new install has no extension yet: Immich creates it at the image's
+# version. None of pgvector's updates touch the indexes VectorChord builds.
+vector_update="$("${pg_bin}/psql" --host="${socket_dir}" --username='postgres' \
+  --dbname="${database}" --no-align --tuples-only --field-separator=' ' \
+  --command="SELECT installed_version, default_version FROM pg_available_extensions WHERE name = 'vector' AND installed_version <> default_version")" \
+  || bashio::exit.nok 'Could not read the version of the pgvector extension'
+if [[ -n "${vector_update}" ]]; then
+  read -r installed_version default_version <<< "${vector_update}"
+  bashio::log.info "Updating the pgvector extension from ${installed_version} to ${default_version}..."
+  "${pg_bin}/psql" --host="${socket_dir}" --username='postgres' \
+    --dbname="${database}" --quiet --set=ON_ERROR_STOP=1 \
+    --command='ALTER EXTENSION vector UPDATE' \
+    || bashio::exit.nok 'Could not update the pgvector extension'
+fi
+
 # The role other applications read the database as. It is given the password
 # from the options and read access alone, or loses its login when no password
 # is set. The password reaches psql through its environment rather than its
