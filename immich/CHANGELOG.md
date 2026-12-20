@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1](https://github.com/kanso-labs/home-assistant-applications/compare/immich-v2.0.0...immich-v2.0.1) (2026-12-20)
+
+
+### Dependencies
+
+* **immich:** update pgvector to 1.0.0 ([#1372](https://github.com/kanso-labs/home-assistant-applications/issues/1372)) ([2741ee8](https://github.com/kanso-labs/home-assistant-applications/commit/2741ee8ebcd378baa792123fd4c17a1dda20e3c0))
+
 ## [2.0.0](https://github.com/kanso-labs/home-assistant-applications/compare/immich-v1.1.9...immich-v2.0.0) (2026-12-18)
 
 
