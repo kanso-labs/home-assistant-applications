@@ -96,8 +96,8 @@
       "matchDepNames": ["tensorchord/VectorChord"]
     },
     {
-      "allowedVersions": "/^0\\.8\\./",
-      "description": "The pgvector versions Immich documents VectorChord as known to work with, at least 0.7 and below 0.9. Raise this when Immich does.",
+      "allowedVersions": "/^(0\\.[7-9]|1)\\./",
+      "description": "The pgvector versions Immich documents VectorChord as known to work with, at least 0.7 and below 2. A regular expression, because the deb versioning takes no ranges. Raise this when Immich does.",
       "matchDepNames": ["postgresql-17-pgvector"]
     },
     {
