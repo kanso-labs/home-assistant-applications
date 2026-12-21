@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/prowlarr-v2.1.1...prowlarr-v2.2.0) (2026-12-21)
+
+
+### Features
+
+* update dependency prowlarr/prowlarr to v3.2.1.5871 ([#1376](https://github.com/kanso-labs/home-assistant-applications/issues/1376)) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+
+
+### Upstream changes
+
+* **v3.2.1.5871:** [`08cb8e7` Update categories and MR/MST for XSpeeds](https://github.com/Prowlarr/Prowlarr/commit/08cb8e7b5e43c0668ec99eea5a327a30cd4547c1) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`1c530df` Fixed: (SecretCinema) Migrated to YAML for Torznab API](https://github.com/Prowlarr/Prowlarr/commit/1c530df355883bc7757f9d52295b54044ff52632) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`2a39615` Bump to 3.2.1](https://github.com/Prowlarr/Prowlarr/commit/2a396150d7b20d204b0a04e83d1f3f4de8c7b5b4) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`3253468` Fixed: (MAM) Parsing releases with not a boolean freeleech vip](https://github.com/Prowlarr/Prowlarr/commit/3253468044cedb4ad8dd411656bbb4d3b3411c9a) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`49a3283` Multiple Translations updated by Weblate](https://github.com/Prowlarr/Prowlarr/commit/49a3283e33fadb37642c33bc52967656a722ef76) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`51c6aab` Multiple Translations updated by Weblate](https://github.com/Prowlarr/Prowlarr/commit/51c6aab6474b4c24578b015a620e46743ea5d78b) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`56169a8` Add lossless category for SpeedApp](https://github.com/Prowlarr/Prowlarr/commit/56169a88e119abedea131fe090f4ab2dbcdb90d7) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`5d73e40` Hide Telegram bot token and Slack webhook URL in logs](https://github.com/Prowlarr/Prowlarr/commit/5d73e40df1cb94bb92837ecc222bd66d640060e0) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`5de040e` New: Ensure housekeeping task doesn't run while other tasks are running](https://github.com/Prowlarr/Prowlarr/commit/5de040e29f1169a3130e94bdca0bee02c7048a45) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`67d2bfd` Fixed: (RuTracker.org) Drop .nl domain](https://github.com/Prowlarr/Prowlarr/commit/67d2bfd4e7dcaf272a3440ec66ab4c5524e93aa8) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`7f0f5c6` Update categories for GGn](https://github.com/Prowlarr/Prowlarr/commit/7f0f5c68177f075ed83d9347965f0187ea9f5a26) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`916542f` Bump to 3.2.0](https://github.com/Prowlarr/Prowlarr/commit/916542f2d27dc82213005a7d00b3347674a4b713) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`91de7bf` Fixed: (NzbIndex) Declare the Other category its releases carry](https://github.com/Prowlarr/Prowlarr/commit/91de7bf49ca2af858bca5c589339221c2736f8f1) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`9a0262c` Fixed: (HD-Torrents) Moved to YAML for Cardigann](https://github.com/Prowlarr/Prowlarr/commit/9a0262c9c14f5c156682142b175491748b244158) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`a3228e6` Retry tests using flaky update API](https://github.com/Prowlarr/Prowlarr/commit/a3228e6ff758fff74605dddee020df0b47afbeb2) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`a5cc0a7` Fixed: Keep multiple Set-Cookie response headers separate](https://github.com/Prowlarr/Prowlarr/commit/a5cc0a70c5560b4ff1b5c4857dcab765fb8b27c2) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`c7e3205` Bump Selenium.Support to 4.55](https://github.com/Prowlarr/Prowlarr/commit/c7e320583bcf035dc2ab5ea4456dd14e7d6deea9) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`ce202bf` Fixed: (Toloka) Keep the session cookies sent with search results](https://github.com/Prowlarr/Prowlarr/commit/ce202bf3d6f3cd2a689bb0f19292f4d1a640da5e) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`df1036c` Bump .NET to 10.0.16](https://github.com/Prowlarr/Prowlarr/commit/df1036c20b9bf1e13ed85db563667ae81d62af70) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`e4dafaf` Retry failing real HttpClient test](https://github.com/Prowlarr/Prowlarr/commit/e4dafaf2a0f774399104bb188419885c8b623eb2) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`f09eaa8` Minor indexer tests fixes](https://github.com/Prowlarr/Prowlarr/commit/f09eaa820b68a95e950258909d684f74f20aa19a) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+* **v3.2.1.5871:** [`fdf9aa4` Update categories for RuTracker.org](https://github.com/Prowlarr/Prowlarr/commit/fdf9aa466adfcf46f090e7a1061bb343263f7146) ([dac5288](https://github.com/kanso-labs/home-assistant-applications/commit/dac5288f3af18ef5c8bb2a967e1df83252ebe853))
+
 ## [2.1.1](https://github.com/kanso-labs/home-assistant-applications/compare/prowlarr-v2.1.0...prowlarr-v2.1.1) (2026-11-25)
 
 
