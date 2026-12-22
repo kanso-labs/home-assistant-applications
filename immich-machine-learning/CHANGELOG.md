@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1](https://github.com/kanso-labs/home-assistant-applications/compare/immich-machine-learning-v2.0.0...immich-machine-learning-v2.0.1) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **v4.0.1:** raise vchord minimum by mertalev](https://github.com/immich-app/immich/pull/34271)
+
+### Bug Fixes
+
+* update immich to v4.0.1 ([#1385](https://github.com/kanso-labs/home-assistant-applications/issues/1385)) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+
+
+### Upstream changes
+
+* **v4.0.1:** [chore(server)!: raise vchord minimum by mertalev](https://github.com/immich-app/immich/pull/34271) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [feat(backups): futo backups 1.47.0 by nutgood](https://github.com/immich-app/immich/pull/34348) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(ml): apply icc profiles by mertalev](https://github.com/immich-app/immich/pull/34281) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(mobile): hide version warning when version read fails by santoshakil](https://github.com/immich-app/immich/pull/34292) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(mobile): send the backup delay to the android worker by santoshakil](https://github.com/immich-app/immich/pull/34014) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(native): avoid gamma underflow by mertalev](https://github.com/immich-app/immich/pull/34317) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(server): allow saving jpeg images larger than 8192x8192 by mertalev](https://github.com/immich-app/immich/pull/34246) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(server): handle colour interpretation in native core by mertalev](https://github.com/immich-app/immich/pull/34279) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(server): normalize embeddings when converting to halfvec by mertalev](https://github.com/immich-app/immich/pull/34249) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(server): online returning library files by jrasm91](https://github.com/immich-app/immich/pull/34243) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(server): plugin version upgrade by jrasm91](https://github.com/immich-app/immich/pull/34218) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+* **v4.0.1:** [fix(web): show contributor counts in shared album options by tech00exploere](https://github.com/immich-app/immich/pull/34260) ([3331dad](https://github.com/kanso-labs/home-assistant-applications/commit/3331dad33b679635dff05062daa2acea5c340a23))
+
 ## [2.0.0](https://github.com/kanso-labs/home-assistant-applications/compare/immich-machine-learning-v1.2.3...immich-machine-learning-v2.0.0) (2026-12-18)
 
 

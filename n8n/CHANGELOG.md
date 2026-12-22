@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.14](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.13...n8n-v1.9.14) (2026-12-22)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.17 ([#1383](https://github.com/kanso-labs/home-assistant-applications/issues/1383)) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* update dependency n8n to v2.50.18 ([#1387](https://github.com/kanso-labs/home-assistant-applications/issues/1387)) ([f50b86c](https://github.com/kanso-labs/home-assistant-applications/commit/f50b86c0299fc7ebdf96de9b881d5ab88268a528))
+
+
+### Upstream changes
+
+* **v2.50.17:** [**API:** Stream executions with run data so the main is not blocked](https://github.com/n8n-io/n8n/issues/48169) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* **v2.50.17:** [**core, editor:** Show who started an execution in the execution lists](https://github.com/n8n-io/n8n/issues/48216) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* **v2.50.17:** [**core:** Disable or block the Git node with node soft exclude](https://github.com/n8n-io/n8n/issues/48139) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* **v2.50.17:** [**editor:** Keep the "Shared with me" filter when the credentials list loads again](https://github.com/n8n-io/n8n/issues/48156) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* **v2.50.17:** [**editor:** Keep the credential Save button disabled until the credential name loads](https://github.com/n8n-io/n8n/issues/48178) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* **v2.50.17:** [**editor:** Pair avatars with names in execution headers and stack them in the sidebar](https://github.com/n8n-io/n8n/issues/48228) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* **v2.50.17:** [**editor:** Protect unsaved credentials when dismissing password](https://github.com/n8n-io/n8n/issues/48150) ([b3e44ad](https://github.com/kanso-labs/home-assistant-applications/commit/b3e44ade6523474461f3e8023703ab907b711bbf))
+* **v2.50.18:** [**core:** Read Azure Blob buffers with a single request](https://github.com/n8n-io/n8n/issues/48363) ([f50b86c](https://github.com/kanso-labs/home-assistant-applications/commit/f50b86c0299fc7ebdf96de9b881d5ab88268a528))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.15 ([#1382](https://github.com/kanso-labs/home-assistant-applications/issues/1382)) ([3658406](https://github.com/kanso-labs/home-assistant-applications/commit/3658406dfabb4ed1871b62b3d9acc8e63f73fcba))
+
 ## [1.9.13](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.12...n8n-v1.9.13) (2026-12-20)
 
 
