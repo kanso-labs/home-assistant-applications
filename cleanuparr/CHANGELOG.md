@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.4](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.3...cleanuparr-v1.4.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* update ghcr.io/cleanuparr/cleanuparr docker tag to v2.11.4 ([#1384](https://github.com/kanso-labs/home-assistant-applications/issues/1384)) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+
+
+### Upstream changes
+
+* **v2.11.4:** [Add aMule support by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/913) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add API key environment variable by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/945) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add email notifications by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/909) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add Flood tags support for rTorrent by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/912) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add generic webhook notifications by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/874) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add option for qBittorrent dead torrent strikes to ignore seeders by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/911) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add option to recheck hardlinks before applying a seeding rule by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/942) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add option to send notifications without images by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/910) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add orphaned files move and purge events by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/937) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add sample file skipping to force import by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/919) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Add system health notifications by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/941) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Fix dead torrent tag setting on clients without tags by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/932) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Fix ignored downloads handled differently across download clients by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/931) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Fix orphaned files being deleted when dry run is on by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/936) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Fix X-Forwarded-For multi header bypass by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/939) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Improve some UI elements by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/933) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Move category changes out of download clients by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/924) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Move hardlink scanning out of download clients by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/925) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Move malware file scanning out of download clients by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/928) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Move orphaned files path claims out of download clients by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/929) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Move queue rule checks out of download clients by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/927) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Move seeding rule cleanup out of download clients by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/926) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Remove feature logic from the download client base classes by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/930) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+* **v2.11.4:** [Split download clients tests into multiple files by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/935) ([05714e7](https://github.com/kanso-labs/home-assistant-applications/commit/05714e7f8854dfbcaa7f34d71bbeab9783925852))
+
 ## [1.4.3](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.2...cleanuparr-v1.4.3) (2026-11-29)
 
 
