@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.15](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.14...n8n-v1.9.15) (2026-12-23)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.19 ([#1393](https://github.com/kanso-labs/home-assistant-applications/issues/1393)) ([f6e9b73](https://github.com/kanso-labs/home-assistant-applications/commit/f6e9b73689ac66b2e0d090910354f4000e2a89eb))
+
+
+### Upstream changes
+
+* **v2.50.19:** [**Calendly Node:** Use PKCE for OAuth2 connections](https://github.com/n8n-io/n8n/issues/48486) ([f6e9b73](https://github.com/kanso-labs/home-assistant-applications/commit/f6e9b73689ac66b2e0d090910354f4000e2a89eb))
+* **v2.50.19:** [**core:** Show execution data when a sub-workflow uses a team project credential](https://github.com/n8n-io/n8n/issues/48484) ([f6e9b73](https://github.com/kanso-labs/home-assistant-applications/commit/f6e9b73689ac66b2e0d090910354f4000e2a89eb))
+* **v2.50.19:** [**editor:** Hide Insights on Shared with you pages](https://github.com/n8n-io/n8n/issues/48163) ([f6e9b73](https://github.com/kanso-labs/home-assistant-applications/commit/f6e9b73689ac66b2e0d090910354f4000e2a89eb))
+* **v2.50.19:** [**editor:** Open the delete dialog for credential resolvers used](https://github.com/n8n-io/n8n/issues/48515) ([f6e9b73](https://github.com/kanso-labs/home-assistant-applications/commit/f6e9b73689ac66b2e0d090910354f4000e2a89eb))
+
+
+### Dependencies
+
+* bump hono from 4.13.21 to 4.13.28 in /n8n/rootfs/usr/src/n8n in the npm_and_yarn group across 1 directory ([#1392](https://github.com/kanso-labs/home-assistant-applications/issues/1392)) ([8a07b5e](https://github.com/kanso-labs/home-assistant-applications/commit/8a07b5ed4bc706b237cf13fec2080d6bca991793))
+
 ## [1.9.14](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.13...n8n-v1.9.14) (2026-12-22)
 
 

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.9.0...configarr-v1.9.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* update dependency raydak-labs/configarr to v1.43.1 ([#1388](https://github.com/kanso-labs/home-assistant-applications/issues/1388)) ([acca54d](https://github.com/kanso-labs/home-assistant-applications/commit/acca54dbf4534f0e42be4bda83bc62184f9ce06d))
+
+
+### Upstream changes
+
+* **v1.43.1:** [fail the instance when a download client change is rejected (5d48010), closes](https://github.com/raydak-labs/configarr/issues/678) ([acca54d](https://github.com/kanso-labs/home-assistant-applications/commit/acca54dbf4534f0e42be4bda83bc62184f9ce06d))
+* **v1.43.1:** [respect log settings and write the diff file when a run stops early](https://github.com/raydak-labs/configarr/issues/680) ([acca54d](https://github.com/kanso-labs/home-assistant-applications/commit/acca54dbf4534f0e42be4bda83bc62184f9ce06d))
+
 ## [1.9.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.8.0...configarr-v1.9.0) (2026-12-18)
 
 

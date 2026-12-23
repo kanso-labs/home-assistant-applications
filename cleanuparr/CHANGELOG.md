@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.5](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.4...cleanuparr-v1.4.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* update ghcr.io/cleanuparr/cleanuparr docker tag to v2.11.5 ([#1389](https://github.com/kanso-labs/home-assistant-applications/issues/1389)) ([24d82d1](https://github.com/kanso-labs/home-assistant-applications/commit/24d82d136bc84cc14038d9c01877144f516b9298))
+
+
+### Upstream changes
+
+* **v2.11.5:** [Fix high CPU usage due to a large job run history by Flaminel](https://github.com/Cleanuparr/Cleanuparr/pull/947) ([24d82d1](https://github.com/kanso-labs/home-assistant-applications/commit/24d82d136bc84cc14038d9c01877144f516b9298))
+
 ## [1.4.4](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.3...cleanuparr-v1.4.4) (2026-12-22)
 
 
