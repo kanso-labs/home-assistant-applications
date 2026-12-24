@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.16](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.15...n8n-v1.9.16) (2026-12-24)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.20 ([#1397](https://github.com/kanso-labs/home-assistant-applications/issues/1397)) ([931e4c7](https://github.com/kanso-labs/home-assistant-applications/commit/931e4c78c11a6dc0da8ea09cd5282e39dd864f20))
+
+
+### Upstream changes
+
+* **v2.50.20:** [**core:** Send Content-MD5 on S3 DeleteObjects requests](https://github.com/n8n-io/n8n/issues/48492) ([931e4c7](https://github.com/kanso-labs/home-assistant-applications/commit/931e4c78c11a6dc0da8ea09cd5282e39dd864f20))
+* **v2.50.20:** [**Linear Node:** Mark the API key as required](https://github.com/n8n-io/n8n/issues/48624) ([931e4c7](https://github.com/kanso-labs/home-assistant-applications/commit/931e4c78c11a6dc0da8ea09cd5282e39dd864f20))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.16 ([#1394](https://github.com/kanso-labs/home-assistant-applications/issues/1394)) ([4cc876e](https://github.com/kanso-labs/home-assistant-applications/commit/4cc876e82426016eb85460a34876ed709ec486d6))
+
 ## [1.9.15](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.14...n8n-v1.9.15) (2026-12-23)
 
 

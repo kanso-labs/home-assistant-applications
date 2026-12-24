@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.9.1...configarr-v1.10.0) (2026-12-24)
+
+
+### Features
+
+* update dependency raydak-labs/configarr to v1.44.0 ([#1399](https://github.com/kanso-labs/home-assistant-applications/issues/1399)) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+
+
+### Bug Fixes
+
+* update dependency raydak-labs/configarr to v1.44.1 ([#1400](https://github.com/kanso-labs/home-assistant-applications/issues/1400)) ([8277758](https://github.com/kanso-labs/home-assistant-applications/commit/8277758b74e4185fe2263f85e890adbb7221d28c))
+
+
+### Upstream changes
+
+* **v1.44.0:** [**config:** apply settings of a cloned quality profile regardless of order](https://github.com/raydak-labs/configarr/commit/0f3165ded5b942113af72cba912886bdbe9657e4) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+* **v1.44.0:** [**config:** download a repeated template URL only once](https://github.com/raydak-labs/configarr/commit/49b37737074527f4e89bfc62433b532d179b444e) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+* **v1.44.0:** [**config:** keep renameQualityProfiles from changing other instances](https://github.com/raydak-labs/configarr/commit/599fe42174d68e6e8341409a27e9fcb2eb00ca19) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+* **v1.44.0:** [**config:** keep scores set for a cloned quality profile](https://github.com/raydak-labs/configarr/commit/85d914e290848b09a4503f62558a69335025016a) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+* **v1.44.0:** [**config:** rename the quality profile of an include](https://github.com/raydak-labs/configarr/commit/e42db228606d59a4f18cfd3ee6ca2ce29f2b1773) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+* **v1.44.0:** [**config:** share one download between all includes of a URL](https://github.com/raydak-labs/configarr/commit/d3333cea23382a077441cd079105e701277c1f72) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+* **v1.44.0:** [**config:** warn that a boolean delete_unmanaged_* does not enable cleanup](https://github.com/raydak-labs/configarr/issues/684) ([ebc3f14](https://github.com/kanso-labs/home-assistant-applications/commit/ebc3f14f9802305c35547f4a0f4f6301020562ff))
+* **v1.44.1:** [**config:** never delete resources when an include cannot be loaded (BlackDark)](https://github.com/raydak-labs/configarr/issues/688) ([8277758](https://github.com/kanso-labs/home-assistant-applications/commit/8277758b74e4185fe2263f85e890adbb7221d28c))
+
 ## [1.9.1](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.9.0...configarr-v1.9.1) (2026-12-23)
 
 
