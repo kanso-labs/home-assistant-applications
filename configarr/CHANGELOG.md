@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.1](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.10.0...configarr-v1.10.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* update dependency raydak-labs/configarr to v1.44.2 ([#1403](https://github.com/kanso-labs/home-assistant-applications/issues/1403)) ([dfb1e71](https://github.com/kanso-labs/home-assistant-applications/commit/dfb1e71a7140fb081b9a09a083fc50c969e01f6c))
+* update dependency raydak-labs/configarr to v1.44.3 ([#1409](https://github.com/kanso-labs/home-assistant-applications/issues/1409)) ([91b524b](https://github.com/kanso-labs/home-assistant-applications/commit/91b524b3eb3b7727d0e3fc1d6e6250028412adf5))
+
+
+### Upstream changes
+
+* **v1.44.2:** [**nix:** build with a fixed pnpm major to stop hash mismatches (BlackDark) (a1a3e0e), refs](https://github.com/raydak-labs/configarr/issues/692) ([dfb1e71](https://github.com/kanso-labs/home-assistant-applications/commit/dfb1e71a7140fb081b9a09a083fc50c969e01f6c))
+* **v1.44.3:** [remove dead code, duplicated branches and redundant tests (BlackDark)](https://github.com/raydak-labs/configarr/issues/695) ([91b524b](https://github.com/kanso-labs/home-assistant-applications/commit/91b524b3eb3b7727d0e3fc1d6e6250028412adf5))
+* **v1.44.3:** [show all planned changes and the cause of load errors (BlackDark)](https://github.com/raydak-labs/configarr/issues/697) ([91b524b](https://github.com/kanso-labs/home-assistant-applications/commit/91b524b3eb3b7727d0e3fc1d6e6250028412adf5))
+
 ## [1.10.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.9.1...configarr-v1.10.0) (2026-12-24)
 
 

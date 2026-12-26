@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v2.1.0...wallos-v2.1.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* update bellamy/wallos docker tag to v6.2.1 ([#1408](https://github.com/kanso-labs/home-assistant-applications/issues/1408)) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+
+
+### Upstream changes
+
+* **v6.2.1:** [**security:** apply the standard-user internal address setting to SMTP servers](https://github.com/ellite/Wallos/commit/3ed06ddc32133edf0b81457afaf7e166d0ac8e0a) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+* **v6.2.1:** [**security:** connect to the validated address for user SMTP servers to stop DNS rebinding](https://github.com/ellite/Wallos/commit/c768165791e04a7fdf8415cf821d6fc48cfcf0c0) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+* **v6.2.1:** [**security:** enforce session identity check in cronjobs validate.php](https://github.com/ellite/Wallos/commit/2ac5f263ce22242ea3227f2d7b64b6ccb5020cc6) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+* **v6.2.1:** [**security:** expire remember-me tokens and require current password for sensitive account actions](https://github.com/ellite/Wallos/commit/16311aab78e8e049b739baf9267974f8ae440cc4) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+* **v6.2.1:** [**security:** prevent SSRF bypass when outbound HTTP proxy is configured](https://github.com/ellite/Wallos/commit/f684fd15cb6b8cf4421969e85bbfbb284f3d0a72) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+* **v6.2.1:** [**security:** refuse webhook hosts that curl would decode into a different name](https://github.com/ellite/Wallos/commit/754c8223a09e7c90d85fe28f9b74f0a6e37bd66c) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+* **v6.2.1:** [keep the account id in the cancellation cron so later channels are checked against the right user](https://github.com/ellite/Wallos/commit/f49ac092a017982be5c0b3ba248acbd92b29f8c3) ([533426e](https://github.com/kanso-labs/home-assistant-applications/commit/533426e401e6720aae4741aace05286a3e20e1d9))
+
 ## [2.1.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v2.0.0...wallos-v2.1.0) (2026-12-17)
 
 
