@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.3](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.1.2...questarr-v1.1.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* update ghcr.io/doezer/questarr docker tag to v1.7.3 ([#1407](https://github.com/kanso-labs/home-assistant-applications/issues/1407)) ([1cd72af](https://github.com/kanso-labs/home-assistant-applications/commit/1cd72afd577e1c8922e0cf66bbc5fc5f5cd67735))
+
+
+### Upstream changes
+
+* **v1.7.3:** [GitHub Container Registry](https://github.com/Doezer/Questarr/pkgs/container/questarr) ([1cd72af](https://github.com/kanso-labs/home-assistant-applications/commit/1cd72afd577e1c8922e0cf66bbc5fc5f5cd67735))
+* **v1.7.3:** **Security**: pinned the transitive `es-toolkit` dependency to a patched release for GHSA-mc5p-3gj7-h877 (high severity), so the release audit gate passes and the Docker `latest` image can move to th… ([1cd72af](https://github.com/kanso-labs/home-assistant-applications/commit/1cd72afd577e1c8922e0cf66bbc5fc5f5cd67735))
+
 ## [1.1.2](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.1.1...questarr-v1.1.2) (2026-12-18)
 
 

@@ -6,7 +6,7 @@
   "byparr": "2.1.1",
   "clamav": "0.2.0",
   "cleanuparr": "1.4.5",
-  "configarr": "1.10.0",
+  "configarr": "1.10.1",
   "convertx": "0.2.2",
   "flaresolverr": "2.1.2",
   "flight-finder": "1.2.1",
@@ -17,7 +17,7 @@
   "immich-power-tools": "1.1.1",
   "lingarr": "1.4.1",
   "muxarr": "1.1.1",
-  "n8n": "1.9.16",
+  "n8n": "1.9.17",
   "nat-gateway": "1.0.7",
   "nginx-proxy-manager": "1.2.8",
   "notifiarr": "1.3.2",
@@ -26,7 +26,7 @@
   "profilarr": "1.3.8",
   "prowlarr": "2.2.0",
   "qbittorrent": "1.4.2",
-  "questarr": "1.1.2",
+  "questarr": "1.1.3",
   "radarr": "2.1.0",
   "seadexerr": "1.1.8",
   "seerr": "1.3.8",
@@ -35,5 +35,5 @@
   "tdarr": "1.4.0",
   "traefik": "1.1.4",
   "unpackerr": "2.3.1",
-  "wallos": "2.1.0"
+  "wallos": "2.1.1"
 }
