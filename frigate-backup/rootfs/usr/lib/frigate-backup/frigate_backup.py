@@ -36,6 +36,7 @@ import contextlib
 import datetime as dt
 import http.client
 import json
+import math
 import os
 import re
 import signal
@@ -138,6 +139,9 @@ BACKFILL_ATTEMPTS = 3
 # How many cycles try again an hour given up on before empty segments were left
 # out of the videos.
 REJOIN_ATTEMPTS = 3
+# How long after one of those the next is made, so that a remote that is out of
+# reach for a while does not use them all up.
+REJOIN_RETRY = dt.timedelta(hours=6)
 # Why a backfilled hour was skipped, in the order the notification names them.
 # NOTIFICATIONS says each in words.
 BACKFILL_SKIPS = ('in_remote', 'deleted', 'expired', 'unselected')
@@ -417,6 +421,11 @@ class Unfit(BackupError):
     upload, so one made in another way may be."""
 
 
+class Unknown(BackupError):
+    """Not one segment of an hour can be read, so what is wrong is most likely
+    this application's reading of them."""
+
+
 class Stopped(Exception):
     """The application is being stopped, so the cycle ends where it is."""
 
@@ -560,6 +569,8 @@ class Mp4Duration:
         self.movie = None  # (duration, timescale) from mvhd
         self.spans = {}  # track id -> [start, end] in its timescale
         self.next_time = {}  # track id -> decode time when a traf has no tfdt
+        # The video's format and, for H.265, the parameter sets in the header.
+        self.config = None
 
     def feed(self, data):
         self.buffer += data
@@ -678,8 +689,45 @@ class Mp4Duration:
                         track['duration'] = duration
                     elif child == b'hdlr':
                         track['handler'] = mdia[8:12]
+                    elif child == b'minf':
+                        track['config'] = self._parse_config(mdia)
+        config = track.pop('config', None)
+        if track.get('handler') == b'vide':
+            self.config = config
         if track_id is not None:
             self.tracks.setdefault(track_id, {}).update(track)
+
+    def _parse_config(self, body):
+        """The format a track is in, from its minf, such as avc1 for H.264, and
+        the parameter sets of an H.265 one. None when it cannot be read."""
+        try:
+            for name in (b'stbl', b'stsd'):
+                body = next(data for kind, data in self._children(body) if kind == name)
+            # After its flags and its count, the first entry, whose own boxes
+            # come after the 78 bytes every kind of video has.
+            codec, entry = next(self._children(body[8:]))
+            for kind, data in self._children(entry[78:]):
+                if kind == b'hvcC':
+                    return (codec, *self._parameter_sets(data))
+            return (codec,)
+        except (StopIteration, struct.error, IndexError, TypeError):
+            return None
+
+    @staticmethod
+    def _parameter_sets(data):
+        """The VPS, SPS and PPS in an hvcC box."""
+        found = []
+        at = 23
+        for _ in range(data[22]):
+            kind = data[at] & 0x3F
+            (count,) = struct.unpack_from('>H', data, at + 1)
+            at += 3
+            for _ in range(count):
+                (size,) = struct.unpack_from('>H', data, at)
+                if kind in (32, 33, 34):
+                    found.append(data[at + 2 : at + 2 + size])
+                at += 2 + size
+        return tuple(found)
 
     def _parse_traf(self, body):
         track_id = None
@@ -911,6 +959,11 @@ class Piece(typing.NamedTuple):
     # Where in the file to stop, in seconds, or None for its end. `seconds` is
     # then the same.
     outpoint: float | None = None
+    # How much of it before the inpoint is in the video all the same, since
+    # ffmpeg starts from the keyframe before; see Backup.from_keyframe.
+    lead: float = 0
+    # The format of its video, and the parameter sets in its header for H.265.
+    config: tuple | None = None
 
     @classmethod
     def of(cls, path, inpoint=0, start=0):
@@ -924,12 +977,12 @@ class Piece(typing.NamedTuple):
             return None
         duration, timescale = parser.movie or (0, 0)
         seconds = duration / timescale if duration and timescale else video
-        return cls(path, seconds, video, inpoint, start)
+        return cls(path, seconds, video, inpoint, start, config=parser.config)
 
     @property
     def length(self):
         """How long it lasts in the video."""
-        return self.seconds - self.inpoint
+        return self.seconds - self.inpoint + self.lead
 
     def cut(self, seconds):
         """Its first seconds alone."""
@@ -946,7 +999,8 @@ def joined_seconds(pieces):
     length and not in the margin, so none makes up for footage that is missing.
     """
     lengths = [piece.length for piece in pieces[:-1]]
-    lengths.append(min(pieces[-1].video, pieces[-1].seconds) - pieces[-1].inpoint)
+    last = pieces[-1]
+    lengths.append(last.length - max(0, last.seconds - last.video))
     footage = [length for length, piece in zip(lengths, pieces) if not piece.card]
     return sum(lengths), max(0.5, min(footage) / 2)
 
@@ -964,7 +1018,7 @@ def missing_stretches(pieces, whole=True):
     for piece in pieces:
         if piece.start - covered > CARD_LEAST:
             found.append((round(covered), piece.start))
-        covered = max(covered, piece.start + piece.length)
+        covered = max(covered, piece.start + piece.seconds - piece.inpoint)
     if 3600 - covered > CARD_LEAST:
         found.append((round(covered), 3600))
     return found
@@ -1165,6 +1219,8 @@ class Backup:
         # its newest segment then; see watch_recordings. Read on the first
         # cycle.
         self.stale_from = None
+        # The hour, by its state key, whose video is being made.
+        self.making = None
 
     def stop(self):
         """Asks the cycle to end between two hours, and ends rclone's run.
@@ -1452,8 +1508,13 @@ class Backup:
         segments are then all that can be backed up. The second at each end is
         left out, so the segments either side of the hour do not count.
         """
-        start = int(hour.timestamp()) + 1
-        end = int((hour + HOUR).timestamp()) - 1
+        start = int(hour.timestamp())
+        recordings = self.frigate_recordings(camera, start + 1, start + 3599)
+        return None if recordings is None else bool(recordings)
+
+    def frigate_recordings(self, camera, start, end):
+        """What Frigate's database has of one camera between two times, or None
+        when Frigate could not say."""
         url = (
             f'{self.settings.frigate_url}/api/{urllib.parse.quote(camera)}'
             f'/recordings?after={start}&before={end}'
@@ -1466,9 +1527,18 @@ class Backup:
                 error.close()
             self.log.debug(f'Could not ask Frigate for the recordings of {camera}: {error}')
             return None
-        if not isinstance(recordings, list):
+        return recordings if isinstance(recordings, list) else None
+
+    def recorded_starts(self, hour, camera):
+        """When each recording Frigate's database has of one camera's hour
+        starts, in whole seconds since 1970, as its file is named, or None when
+        Frigate could not say. The one that runs into the hour is among them."""
+        start = int(hour.timestamp())
+        recordings = self.frigate_recordings(camera, start, start + 3599)
+        try:
+            return None if recordings is None else {int(r['start_time']) for r in recordings}
+        except (TypeError, KeyError, ValueError, OverflowError):
             return None
-        return bool(recordings)
 
     def frigate_uptime(self):
         """How long Frigate has been running, or None when it does not say."""
@@ -1542,13 +1612,15 @@ class Backup:
         before = self._finished(hour - HOUR, camera, now)
         return bool(before) and not before[max(before)][0]
 
-    def _finished(self, hour, camera, now):
+    def _finished(self, hour, camera, now=None):
+        """Each segment of an hour, by name, with its size and mtime: those
+        finished by `now`, or every one that is there when it is None."""
         found = {}
         try:
             entries = list(os.scandir(self.local_dir(hour, camera)))
         except FileNotFoundError:
             return found
-        cutoff = (now - MIN_AGE).timestamp()
+        cutoff = (now - MIN_AGE).timestamp() if now else float('inf')
         for entry in entries:
             # Only what retention would know for a segment, so nothing goes
             # up that it would never delete.
@@ -1641,8 +1713,21 @@ class Backup:
 
     # -- step 1: segments ------------------------------------------------------
 
+    @contextlib.contextmanager
+    def names_file(self, names):
+        """The path of a file with these names, for --files-from-raw."""
+        with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as listing:
+            listing.write('\n'.join(names) + '\n')
+        try:
+            yield listing.name
+        finally:
+            os.unlink(listing.name)
+
     def copy_segments(self, hour, camera, now):
         """Copies the segments of one camera's hour that the remote lacks.
+
+        One the remote has more of is left alone: a power cut can cut short a
+        segment that was copied whole, and then the remote has the only copy.
 
         Returns how many finished segments the hour has locally.
         """
@@ -1652,22 +1737,27 @@ class Backup:
         destination = self.segments_path(hour, camera)
         remote = self.list_remote(destination)
         missing = sorted(
-            name for name, (size, _) in local.items() if remote.get(name) != size
+            name for name, (size, _) in local.items() if remote.get(name, -1) < size
         )
+        shorter = {
+            f'{destination}/{name}' for name, (size, _) in local.items()
+            if remote.get(name, -1) > size
+        }
+        for path in sorted(shorter - self.warned):
+            self.warned.add(path)
+            self.log.warning(
+                f"{path} is longer than what is left of it on Frigate's disk, so it is kept"
+            )
         if missing:
-            with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as listing:
-                listing.write('\n'.join(missing) + '\n')
-            try:
+            with self.names_file(missing) as listing:
                 self.rclone(
                     'copy',
                     self.local_dir(hour, camera),
                     destination,
                     '--files-from-raw',
-                    listing.name,
+                    listing,
                     '--no-traverse',
                 )
-            finally:
-                os.unlink(listing.name)
             self.state['last_upload'] = now.isoformat()
             self.state['last_upload_file'] = f'{destination}/{missing[-1]}'
             self.log.info(
@@ -1678,10 +1768,11 @@ class Backup:
 
     # -- step 2: hourly videos -------------------------------------------------
 
-    def open_clip(self, hour, camera):
-        """Frigate's own clip of one hour, to be read."""
+    def open_clip(self, hour, camera, past=0):
+        """Frigate's own clip of one hour, and of `past` seconds after it, to
+        be read."""
         start = int(hour.timestamp())
-        end = int((hour + HOUR).timestamp())
+        end = int((hour + HOUR).timestamp()) + past
         url = (
             f'{self.settings.frigate_url}/api/{urllib.parse.quote(camera)}'
             f'/start/{start}/end/{end}/clip.mp4'
@@ -1698,17 +1789,120 @@ class Backup:
         except (OSError, http.client.HTTPException) as error:
             raise BackupError(f'Could not reach Frigate at {url}: {error!r}')
 
-    def pieces(self, hour, camera, reference, held, now):
-        """What to join an hour's video from: its segments, after the end of
-        the last one of the hour before when it runs into this hour.
+    def runs_past(self, hour, camera):
+        """How many seconds the last segment of an hour runs into the next, up
+        to a whole one, and its name, or 0 and None."""
+        held = [name for name, (size, _) in self._finished(hour, camera).items() if size]
+        if not held:
+            return 0, None
+        name = max(held)
+        piece = Piece.of(os.path.join(self.local_dir(hour, camera), name))
+        past = int(name[:2]) * 60 + int(name[3:5]) + piece.seconds - 3600 if piece else 0
+        return (math.ceil(past), name) if past > 0 else (0, None)
 
-        Frigate cuts the clip of the hour before at the hour, so that end is in
-        no other video.
+    def past_the_hour(self, hour, camera):
+        """How many seconds after an hour its clip has to go on for.
 
-        The segments in the remote are deleted once the video is accepted, so
-        every one of them has to be here as it was copied. One that Frigate has
-        deleted since, or that a disk that lost power has emptied, is in the
-        remote alone, and the hour's segments then stay there.
+        Frigate cuts a clip at the hour, in the middle of its last segment, and
+        what is left of that is at the start of the next hour's video. When no
+        video is to come of the next hour, as when the camera went off, it is in
+        none, and the segment goes with its own hour. So it is asked for here.
+        Should footage of the next hour still come, both videos have those few
+        seconds.
+        """
+        after = hour + HOUR
+        entry = self.state['hours'].get(f'{camera} {hour_id(after)}') or {}
+        if self._has_segments(after, camera) and entry.get('status') not in ('kept', 'untracked'):
+            return 0
+        past, _ = self.runs_past(hour, camera)
+        # A second more, as Frigate drops the fraction of a second where it cuts,
+        # and may take the segment to be a little longer.
+        return past + 1 if past else 0
+
+    def keep_start(self, hour, camera):
+        """Copies the segment that runs into an hour whose video failed to the
+        remote, where the video of the hour before, which ends at the hour, took
+        it from.
+
+        Until this hour has its video, that segment is the only copy of its
+        first seconds. Returns its name and size when this put it there, so that
+        drop_start can take it away again.
+        """
+        before = hour - HOUR
+        try:
+            past, name = self.runs_past(before, camera)
+            if not past:
+                return None
+            folder = self.segments_path(before, camera)
+            path = os.path.join(self.local_dir(before, camera), name)
+            size = os.path.getsize(path)
+            there = self.list_remote(folder).get(name)
+            if there is not None and there >= size:
+                return None
+            self.rclone('copyto', path, f'{folder}/{name}')
+        except (BackupError, OSError) as error:
+            self.log.warning(
+                f'Could not copy the segment that runs into {camera} {hour_id(hour)}: {error}'
+            )
+            return None
+        self.log.info(
+            f'Copied {name} of {camera} {hour_id(before)} again, as it runs into '
+            f'{hour_id(hour)}, which has no video yet'
+        )
+        return [name, size] if there is None else None
+
+    def holds_start(self, hour, camera, start):
+        """Whether the video just made of an hour has the segment keep_start put
+        back: it is still on Frigate's disk, as it was copied."""
+        name, size = start
+        path = os.path.join(self.local_dir(hour - HOUR, camera), name)
+        try:
+            return self.runs_past(hour - HOUR, camera)[1] == name and os.path.getsize(path) == size
+        except OSError:
+            return False
+
+    def drop_start(self, hour, camera, start):
+        """Deletes the segment keep_start put back, now that the hour it runs
+        into has its video.
+
+        Only once the hour before has its own video too, which holds the rest
+        of that segment. When it has none, as when it was given up on or the
+        backfill sent its segments, the segment stays with them.
+        """
+        before = hour - HOUR
+        zone = self.time_zone()
+        if zone is None:
+            return
+        folder, video = video_name(before, zone)
+        videos = self.list_remote(join(self.settings.remote, camera, folder))
+        if not {video, f'{video[: -len(".mp4")]}-{hour_id(before)}Z.mp4'} & set(videos):
+            return
+        name, size = start
+        folder = self.segments_path(before, camera)
+        if self.list_remote(folder).get(name) == size:
+            self.discard(f'{folder}/{name}')
+            self.remove_empty(folder)
+
+    def remove_empty(self, folder):
+        """Removes a camera's folder of an hour's segments, and the hour's and
+        the day's, each if it is empty."""
+        for _ in range(3):
+            # rmdir refuses a folder that still holds anything, such as
+            # another camera's segments, which is all that is wanted.
+            self.rclone('rmdir', '--retries', '1', folder, ok_codes=(0, 1, 3))
+            folder = folder.rsplit('/', 1)[0]
+
+    def check_copied(self, hour, camera, reference, held):
+        """Raises BackupError unless every segment a video has to account for
+        is on Frigate's disk as it was copied.
+
+        They are deleted from the remote once the video is accepted. One that a
+        disk that lost power has emptied or cut short is whole in the remote
+        alone, and the size and the length of the video would not show a few of
+        them missing. The hour's segments then stay there. Those Frigate had
+        deleted before the video was begun are not in `reference`; see
+        consolidate. One it deletes since then refuses the video, and the next
+        try is made without it.
         """
         gone = [name for name, size in reference.items() if held.get(name) != size]
         if gone:
@@ -1717,6 +1911,15 @@ class Backup:
                 f"Frigate's disk as they were copied, starting with {min(gone)}, so no "
                 'video of the whole hour can be made here. Its segments are kept.'
             )
+
+    def pieces(self, hour, camera, reference, held, now):
+        """What to join an hour's video from: its segments, after the end of
+        the last one of the hour before when it runs into this hour.
+
+        Frigate cuts the clip of the hour before at the hour, so that end is in
+        no other video.
+        """
+        self.check_copied(hour, camera, reference, held)
         folder = self.local_dir(hour, camera)
         pieces = {
             name: Piece.of(
@@ -1726,7 +1929,7 @@ class Backup:
         }
         unread = [name for name, piece in pieces.items() if piece is None]
         if unread:
-            raise BackupError(
+            raise (Unknown if len(unread) == len(pieces) else BackupError)(
                 f'{len(unread)} segment(s) of {camera} {hour_id(hour)} cannot be read, '
                 f'starting with {unread[0]}. Its segments are kept.'
             )
@@ -1744,6 +1947,41 @@ class Backup:
             elif piece.video > into:
                 found.insert(0, piece)
         return found
+
+    def unlike_database(self, hour, camera, held, pieces):
+        """Whether Frigate's database has other segments of an hour than the
+        ones on its disk.
+
+        Its clip is made of those the database has. One on the disk alone, as
+        after a crash or a restored database, is not in it, and one in the
+        database alone ends it. When Frigate does not say, or knows nothing of
+        the hour, this is False and its clip is asked for as ever.
+        """
+        recorded = self.recorded_starts(hour, camera)
+        if not recorded:
+            return False
+        start = int(hour.timestamp())
+        files = {start + int(name[:2]) * 60 + int(name[3:5]) for name in held}
+        if pieces and pieces[0].inpoint:
+            files.add(start - pieces[0].inpoint)
+        return files != {s for s in recorded if s >= start or s in files}
+
+    def from_keyframe(self, pieces):
+        """The same pieces, the first with its real length in the video.
+
+        ffmpeg can start a segment only at a keyframe, so one that is to start
+        part way in starts at the keyframe before. That can be seconds earlier,
+        enough to make up for a segment that is missing, so it is measured.
+        """
+        first = pieces[0]
+        if not first.inpoint:
+            return pieces
+        parser = Mp4Duration()
+        with self.join_segments([first]) as clip:
+            while chunk := clip.read(1 << 20):
+                parser.feed(chunk)
+        lead = (parser.seconds() or 0) - joined_seconds([first._replace(lead=0)])[0]
+        return [first._replace(lead=max(0, lead)), *pieces[1:]]
 
     def expects_footage(self, hour, camera, now):
         """Whether Frigate should have every second of an hour.
@@ -1830,11 +2068,11 @@ class Backup:
         """The pieces of an hour's video with a card for each gap, or None when
         the hour has none or none could be made.
 
-        `pieces` is what the video is joined from without them, or None when it
-        would be Frigate's clip. A card is as long as it takes for the footage
-        after it to start at its own time, so that the video keeps the clock.
-        `stack` closes the folder they are in once the video is made. `between`
-        is called after each card, as many of them can take minutes.
+        `pieces` is the hour's segments, or None when they are not known yet. A
+        card is as long as it takes for the footage after it to start at its own
+        time, so that the video keeps the clock. `stack` closes the folder they
+        are in once the video is made. `between` is called after each card, as
+        many of them can take minutes.
         """
         if not self.expects_footage(hour, camera, now):
             return None
@@ -1851,6 +2089,7 @@ class Backup:
         if unsettled:
             self.log.warning(f'The gaps of {key} are left out of its video, as {unsettled}')
             return None
+        pieces = self.from_keyframe(pieces)
         folder = stack.enter_context(
             tempfile.TemporaryDirectory(prefix='cards-', ignore_cleanup_errors=True)
         )
@@ -2089,23 +2328,65 @@ class Backup:
         what counts, and not what ffmpeg says: it complains of a segment that
         leans on the one before, and shows it right.
         """
-        alone = self.pictures(after.path, '-frames:v', '10')
-        if not alone:
-            raise BackupError('the segment after it shows no picture by itself')
-        shown, picture = alone[-1]
         lead = [first.cut(1)] if first else []
         # A card repeats its first seconds.
-        pieces = [*lead, card.cut(min(card.seconds, CARD_KEYFRAMES)), after.cut(shown + 1)]
-        path = card.path + '.check.mp4'
+        lead.append(card.cut(min(card.seconds, CARD_KEYFRAMES)))
+        if not self.decodes_after(lead, after, card.path + '.check.mp4'):
+            raise BackupError('the footage after it could not be decoded')
+
+    def check_changes(self, hour, camera, pieces):
+        """Raises BackupError when a change in how the footage of an hour is
+        encoded would leave what comes after it unreadable in one video.
+
+        A camera can be switched to another codec, and the header of the video,
+        which names one, is the first segment's. H.265 can also have its
+        parameter sets in the header of each file alone, and then what a camera
+        recorded after its settings changed is there, as long and as big as it
+        should be, and cannot be decoded. Frigate's clip is no different. So
+        where one segment's header differs from the last one's, the start of
+        it is joined behind the other and decoded, as check_card does. H.264
+        that stays H.264 needs none of this: ffmpeg puts the header of each file
+        in the stream.
+        """
+        seen = set()
+        for before, after in zip(pieces, pieces[1:]):
+            change = (before.config, after.config)
+            if None in change or change[0] == change[1] or change in seen:
+                continue
+            seen.add(change)
+            # Its first second and then nothing for a while, so that none of its
+            # own pictures is taken for one of those after it.
+            lead = [before.cut(1)._replace(seconds=5, video=5)]
+            if before is not pieces[0]:
+                lead.insert(0, pieces[0].cut(1))
+            with tempfile.TemporaryDirectory(
+                prefix='change-', ignore_cleanup_errors=True
+            ) as folder:
+                if self.decodes_after(lead, after, os.path.join(folder, 'check.mp4')):
+                    continue
+            raise BackupError(
+                f'The encoding of {camera} changed {after.start // 60} min '
+                f'{after.start % 60} s into {hour_id(hour)}, and one video cannot hold '
+                'both parts so that they can be decoded. Its segments are kept.'
+            )
+
+    def decodes_after(self, lead, after, path):
+        """Whether the start of a segment decodes, joined behind the pieces in
+        `lead`, to the pictures it shows by itself. `path` is where to join
+        them."""
+        alone = self.pictures(after.path, '-frames:v', '10')
+        if not alone:
+            raise BackupError(f'{os.path.basename(after.path)} shows no picture by itself')
+        shown, picture = alone[-1]
+        pieces = [*lead, after.cut(shown + 1)]
         with self.join_segments(pieces) as clip, open(path, 'wb') as file:
             while chunk := clip.read(1 << 20):
                 file.write(chunk)
         # Another segment can show the very same picture, in the dark.
-        start = len(lead) + pieces[-2].seconds / 2
+        start = sum(piece.seconds for piece in lead) - lead[-1].seconds / 2
         found = any(when > start and what == picture for when, what in self.pictures(path))
         os.unlink(path)
-        if not found:
-            raise BackupError('the footage after it could not be decoded')
+        return found
 
     def join_segments(self, pieces):
         """The same clip made here, from the pieces given, to be read."""
@@ -2114,8 +2395,9 @@ class Backup:
         except OSError as error:
             raise Unfit(f'Could not run ffmpeg: {error!r}')
 
-    def stream_clip(self, hour, camera, destination, between=None, joined=None):
-        """Streams the clip of one hour to the remote.
+    def stream_clip(self, hour, camera, destination, between=None, joined=None, past=0):
+        """Streams the clip of one hour, and of `past` seconds after it, to
+        the remote.
 
         Returns the bytes sent and the duration read from them. Nothing touches
         the disk: the clip goes from Frigate to rclone through this process,
@@ -2130,7 +2412,7 @@ class Backup:
         if joined:
             response = self.join_segments(joined)
         else:
-            response = self.open_clip(hour, camera)
+            response = self.open_clip(hour, camera, past)
         parser = Mp4Duration()
         sent = 0
         with response:
@@ -2230,6 +2512,8 @@ class Backup:
             extra = {'between': between} if between else {}
             if pieces:
                 extra['joined'] = pieces
+            elif past := self.past_the_hour(hour, camera):
+                extra['past'] = past
             sent, seconds = self.stream_clip(hour, camera, temporary, **extra)
         except Stopped:
             raise
@@ -2275,18 +2559,20 @@ class Backup:
 
     def upload_video(
         self, hour, camera, reference, zone, now, before_move=None, between=None, empty=(),
-        between_cards=None,
+        between_cards=None, gone=(),
     ):
         """Makes one hour's video, the same way for the live backup and the
         backfill, and returns its path, its size and its duration.
 
         `reference` is the segments, by name and size, that the video has to
         account for. `before_move(video, size)` is called once the video is
-        checked, before it is moved to its own name, so that a restart can
-        tell it is there. `between` is passed on to stream_clip. `empty` names
-        the hour's segments known to hold nothing, for its duration.
-        `between_cards` is called after each card made for it, `between` when
-        there is none.
+        checked, before it is moved to its own name, so that a restart can tell
+        it is there; a BackupError from it refuses the video. `between` is
+        passed on to stream_clip. `empty` names the hour's segments known to
+        hold nothing, for its duration. `between_cards` is called after each
+        card made for it, `between` when there is none. `gone` names the
+        segments Frigate has deleted since they were copied, which the video
+        cannot have.
         """
         folder, name = video_name(hour, zone)
         video_folder = join(self.settings.remote, camera, folder)
@@ -2294,19 +2580,41 @@ class Backup:
         # checked, so a name in the remote is always a whole video.
         temporary = join(video_folder, name + PARTIAL)
         held = {n: size for n, (size, _) in self.local_segments(hour, camera, now).items()}
-        joined = None
-        if held and self.breaks_clip(hour, camera, now):
+        joined = pieces = unknown = None
+        try:
+            pieces = self.pieces(hour, camera, reference, held, now)
+        except Unknown as error:
+            unknown = error
+            self.log.warning(
+                f'None of the segments of {camera} {hour_id(hour)} can be read, so a change '
+                'in how they are encoded would not show'
+            )
+        else:
+            self.check_changes(hour, camera, pieces)
+        # Why Frigate's own clip would not do. The checks of a clip allow for a
+        # tenth of the hour, and those of a video joined here for no segment.
+        if gone:
+            why = f'Frigate has deleted {len(gone)} segment(s) of it since they were copied'
+        elif self.breaks_clip(hour, camera, now):
+            why = 'Frigate left empty segments around it, which would cut its clip short'
+        elif self.unlike_database(hour, camera, held, pieces):
+            why = "Frigate's database and its disk do not hold the same segments of it"
+        else:
+            why = None
+        if why:
+            if unknown:
+                raise unknown
             self.log.info(
-                f'Frigate left empty segments around {camera} {hour_id(hour)}, which '
-                f'would cut its clip short, so its video is joined here from the '
+                f'{camera} {hour_id(hour)}: {why}, so its video is joined here from the '
                 f'{len(held)} that hold footage'
             )
-            joined = self.pieces(hour, camera, reference, held, now)
+            joined = self.from_keyframe(pieces)
         # Whatever goes wrong with the cards costs the cards and never the video.
         with contextlib.ExitStack() as stack:
             try:
-                carded = self.add_cards(
-                    hour, camera, reference, held, joined, zone, now, stack,
+                # None where the remote has footage that Frigate no longer does.
+                carded = None if gone else self.add_cards(
+                    hour, camera, reference, held, pieces, zone, now, stack,
                     between_cards or between,
                 )
             except Stopped:
@@ -2351,7 +2659,11 @@ class Backup:
             name = stamped
         video = join(video_folder, name)
         if before_move:
-            before_move(video, sent)
+            try:
+                before_move(video, sent)
+            except BackupError:
+                self.discard(temporary)
+                raise
         if name in listing:
             # Only ever the stamped name, which is this hour's alone: what
             # a run stopped part way left there.
@@ -2361,9 +2673,9 @@ class Backup:
             raise BackupError(f'{video} is not in the remote after the move')
         return video, sent, seconds
 
-    def consolidate(self, hour, camera, entry, now, between_cards=None):
-        """Takes one hour as far towards done as it goes. `between_cards` is
-        for upload_video.
+    def consolidate(self, hour, camera, entry, now, between_cards=None, between=None):
+        """Takes one hour as far towards done as it goes. `between_cards` and
+        `between` are for upload_video.
 
         Returns True when a clip was streamed, so the caller can copy the open
         hours' new segments before the next one.
@@ -2396,13 +2708,37 @@ class Backup:
             remote = {name: size for name, size in listed.items() if size}
             empty = self.empty_segments(hour, camera, now) | (set(listed) - set(remote))
             reference = remote or local
+            # Frigate keeps no more of an alert or a detection than what is
+            # around it, and only once it is over deletes the rest, which has
+            # been copied by then. The video is made of what is left, and only
+            # that is deleted from the remote. A segment still there, however
+            # little is left of it, is not one of these; see check_copied.
+            there = self._finished(hour, camera)
+            gone = sorted(name for name in remote if name not in there)
+            if gone and len(gone) == len(remote):
+                if self.deleted_by_design(hour, camera, entry, now):
+                    entry['status'] = 'kept'
+                    self.keep_start(hour, camera)
+                    self.log.info(
+                        f'Frigate has deleted all of {key}, so it has no video; its {len(gone)} '
+                        f'segment(s) stay in {segments} until the retention deletes them'
+                    )
+                    return streamed
+                gone = []
+            reference = {n: size for n, size in reference.items() if n not in gone}
             if not reference:
                 self.log.info(f'No recordings of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
                 entry['status'] = 'done'
                 return streamed
             waits = None
             since = entry.get('waiting_since')
-            if not since or now - dt.datetime.fromisoformat(since) < CARD_WAIT:
+            if since and dt.datetime.fromisoformat(since) > now:
+                # Begun under a clock that was ahead, so it begins again.
+                del entry['waiting_since']
+                since = None
+            if not gone and (
+                not since or now - dt.datetime.fromisoformat(since) < CARD_WAIT
+            ):
                 try:
                     waits = self.waits_for_footage(hour, camera, reference, now)
                 except Stopped:
@@ -2417,13 +2753,29 @@ class Backup:
             streamed = True
 
             def before_move(video, sent):
-                entry.update(video=video, size=sent)
+                # Frigate may have deleted some while the video was made, or
+                # moved a late one to its place.
+                held = {n: size for n, (size, _) in self._finished(hour, camera).items() if size}
+                self.check_copied(hour, camera, reference, held)
+                late = sorted(set(held) - set(reference))
+                if late:
+                    raise BackupError(
+                        f'{len(late)} segment(s) of {key} arrived while its video was made, '
+                        f'starting with {late[0]}, so it is made again with them'
+                    )
+                entry.update(video=video, size=sent, left=gone)
+                if entry.get('start') and not self.holds_start(hour, camera, entry['start']):
+                    del entry['start']
                 self.save()
 
-            video, sent, seconds = self.upload_video(
-                hour, camera, reference, zone, now, before_move, empty=empty - set(reference),
-                between_cards=between_cards,
-            )
+            self.making = key
+            try:
+                video, sent, seconds = self.upload_video(
+                    hour, camera, reference, zone, now, before_move, between,
+                    empty=empty - set(reference), between_cards=between_cards, gone=gone,
+                )
+            finally:
+                self.making = None
             entry.update(status='uploaded', seconds=round(seconds, 1))
             self.state['last_upload'] = now.isoformat()
             self.state['last_upload_file'] = video
@@ -2443,16 +2795,39 @@ class Backup:
             # Permanently, past the trash, for this step alone: the video
             # holds the same footage, and a trash full of segments would
             # count against the Drive's space for another 30 days.
-            if self.list_remote(segments):
+            listed = self.list_remote(segments)
+            left = [name for name in entry.get('left') or () if name in listed]
+            if left:
+                held = sorted(set(listed) - set(left))
+                if held:
+                    with self.names_file(held) as listing:
+                        self.rclone(
+                            'delete', segments, '--files-from-raw', listing,
+                            '--drive-use-trash=false',
+                        )
+            elif listed:
                 self.rclone('purge', segments, '--drive-use-trash=false')
-            hour_folder = segments.rsplit('/', 1)[0]
-            for folder in (hour_folder, hour_folder.rsplit('/', 1)[0]):
-                # rmdir refuses a folder that still holds anything, such as
-                # another camera's segments, which is all that is wanted.
-                self.rclone('rmdir', '--retries', '1', folder, ok_codes=(0, 1, 3))
+            if not left:
+                self.remove_empty(segments)
+            if entry.get('start'):
+                self.drop_start(hour, camera, entry['start'])
             entry['status'] = 'done'
             self.log.info(f'Deleted the segments of {key}, now in {entry["video"]}')
+            if left:
+                self.log.info(
+                    f'{len(left)} segment(s) of {key} that Frigate had deleted are not in its '
+                    f'video, and stay in {segments} until the retention deletes them'
+                )
         return streamed
+
+    def deleted_by_design(self, hour, camera, entry, now):
+        """Whether Frigate deleted a whole hour the way it is set to, as when an
+        alert ended just before it: the camera is not recorded continuously,
+        its database has none of the hour either, and nothing failed before."""
+        if entry.get('attempts') or self.expects_footage(hour, camera, now):
+            return False
+        recorded = self.recorded_starts(hour, camera)
+        return recorded is not None and all(s < hour.timestamp() for s in recorded)
 
     # -- step 3: retention -----------------------------------------------------
 
@@ -2696,6 +3071,10 @@ class Backup:
                 entry = hours_state.get(key)
                 if entry and entry['status'] != 'pending':
                     continue
+                if key == self.making:
+                    # What arrives now would be deleted with the rest once the
+                    # video, which does not have it, is accepted.
+                    continue
                 # An hour already over, met for the first time after the
                 # application was down, goes straight into its video, rather
                 # than up as segments and then again as a video. Its segments
@@ -2875,6 +3254,8 @@ class Backup:
                 raise
             except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
                 streamed = True
+                if entry['status'] == 'pending' and (start := self.keep_start(hour, camera)):
+                    entry['start'] = start
                 if isinstance(error, BackupError) and self.untracked_hour(
                     hour, camera, entry, now, failed
                 ):
@@ -2931,7 +3312,9 @@ class Backup:
                 self.copy_open_hours(now, clock() if clock else now, first, copy_failed, failed, clock)
 
         try:
-            self.rejoin(now, failed)
+            copier = self.copier(now, first, copy_failed, failed, clock)
+            if self.rejoin(now, failed, copier):
+                self.copy_open_hours(now, clock() if clock else now, first, copy_failed, failed, clock)
         except Stopped:
             raise
         except Exception as error:  # noqa: BLE001 - the live backup goes on regardless
@@ -3042,31 +3425,50 @@ class Backup:
             if gone:
                 del videos[key]
 
-    def rejoin(self, now, failed):
-        """Tries once more the hours that versions up to 0.4.1 gave up on
-        because of an empty segment, one a cycle.
+    def rejoin(self, now, failed, between=None):
+        """Tries once more the hours that earlier versions gave up on because of
+        an empty segment, up to 0.4.1, or of segments Frigate had deleted, up to
+        0.5.0, one a cycle.
 
-        They are listed once, on the first cycle after the update, and kept
-        apart from the hours of the live backup: the cursor goes back to the
-        oldest of those, and would have every hour since done again. One is
-        tried only while Frigate still has every segment of it the remote has,
-        as it was copied, since those are deleted once its video is accepted.
-        One that fails REJOIN_ATTEMPTS times is left as it was.
+        Returns whether it spent time on one, so that the caller can copy the
+        open hours' new segments, as `between` does while its video streams.
+
+        They are listed once, on the first cycle after the update that finds
+        Frigate's recordings, which may not be mounted yet, and kept apart from
+        the hours of the live backup: the cursor goes back to the oldest of
+        those, and would have every hour since done again. One is tried only
+        while Frigate still has segments of it, each as it was copied, since
+        those are deleted once its video is accepted. One that
+        fails REJOIN_ATTEMPTS times, REJOIN_RETRY apart, is left as it was.
         """
         videos = self.state.setdefault('video_trouble', {})
-        queue = self.state.get('rejoin')
-        if queue is None:
-            queue = self.state['rejoin'] = {}
+        # Version 0.5.0 made the first list. The second has the hours it lacks.
+        if self.state.get('rejoin_listed') != 2:
+            if videos and not self.local_hours():
+                return False
+            queue = self.state.setdefault('rejoin', {})
+            self.state['rejoin_listed'] = 2
             for key, why in videos.items():
                 camera, text = key.rsplit(' ', 1)
-                if why in KEPT and self.breaks_clip(parse_hour(text), camera, now):
-                    queue[key] = {'status': 'pending'}
+                hour = parse_hour(text)
+                if why in KEPT and self.breaks_clip(hour, camera, now) or (
+                    why == GAVE_UP and self.local_segments(hour, camera, now)
+                ):
+                    queue.setdefault(key, {'status': 'pending'})
+        queue = self.state['rejoin']
         for key in [k for k in queue if k not in videos]:
             # Past the retention, or of a camera no longer backed up.
             del queue[key]
-        if not queue:
-            return
-        key = min(queue, key=lambda k: (k.rsplit(' ', 1)[1], k))
+
+        def due(entry):
+            # One further away was set by a clock that was ahead.
+            left = dt.datetime.fromisoformat(entry.get('next_try') or now.isoformat()) - now
+            return not dt.timedelta(0) < left <= REJOIN_RETRY
+
+        ready = [k for k, entry in queue.items() if due(entry)]
+        if not ready:
+            return False
+        key = min(ready, key=lambda k: (k.rsplit(' ', 1)[1], k))
         entry = queue[key]
         camera, text = key.rsplit(' ', 1)
         hour = parse_hour(text)
@@ -3074,21 +3476,25 @@ class Backup:
             if entry['status'] == 'pending':
                 copied = self.list_remote(self.segments_path(hour, camera))
                 held = {name: size for name, size in copied.items() if size}
-                local = self.local_segments(hour, camera, now)
-                if not held or any(
-                    local.get(name, (0,))[0] != size for name, size in held.items()
-                ):
+                there = self._finished(hour, camera)
+                same = [name for name in held if name in there]
+                if not same or any(there[name][0] != held[name] for name in same):
                     del queue[key]
                     self.log.info(
-                        f'Frigate no longer has every segment of {key}, so its segments '
-                        'stay in the remote'
+                        f'Frigate no longer has the segments of {key} as they were copied, '
+                        'so they stay in the remote'
                     )
-                    return
-            self.consolidate(hour, camera, entry, now)
+                    return False
+                if len(same) == len(held) and not self.breaks_clip(hour, camera, now):
+                    # Its video failed for some other reason.
+                    del queue[key]
+                    return False
+            self.consolidate(hour, camera, entry, now, between, between)
         except Stopped:
             raise
         except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
             attempts = entry['attempts'] = entry.get('attempts', 0) + 1
+            entry['next_try'] = (now + REJOIN_RETRY).isoformat()
             # Once its video is up, only deleting its segments is left, which
             # is worth trying for as long as they are there.
             if attempts >= REJOIN_ATTEMPTS and entry['status'] == 'pending':
@@ -3096,10 +3502,11 @@ class Backup:
             failed(
                 f'Trying the video of {key} again (attempt {attempts} of {REJOIN_ATTEMPTS})', error
             )
-            return
+            return True
         if entry['status'] != 'done':
-            # No time zone yet, so it waits for the next cycle.
-            return
+            # No time zone yet, or a gap whose footage may still come, so it
+            # waits for the next cycle.
+            return False
         del queue[key]
         del videos[key]
         progress = self.state.get('backfill') or {}
@@ -3109,6 +3516,7 @@ class Backup:
         self.log.info(f'{key}, given up on before, has its video now')
         self.save()
         self.beat()
+        return True
 
     # -- step 4: backfill --------------------------------------------------------
 
@@ -3574,6 +3982,8 @@ class Backup:
             return self._backfill_skip(
                 progress, key, 'deleted', 'Frigate deleted it before its turn', spent=True
             )
+        if self.settings.consolidate:
+            self.keep_start(hour, camera)
         if thinned:
             progress.setdefault('thinned', []).append(key)
             self._backfill_next(progress)
