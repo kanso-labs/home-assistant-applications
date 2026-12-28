@@ -3,7 +3,7 @@ configuration:
     description: >-
       A key every request has to carry. Set one before opening the port. Leave
       it empty to let anything on Home Assistant's internal network ask. It
-      cannot have a comma or a space.
+      cannot have a comma or a space, or start with a double quote.
     name: API key
   context_size:
     description: >-

@@ -14,7 +14,7 @@
 # the base image. Both are installed below, and the service layout under
 # rootfs/ is unchanged from every other application.
 #
-# Upstream numbers each build, and publishes an image of about one build a day.
+# Upstream makes several numbered builds a day, and an image of about one of them.
 # .github/renovate.json reads the number and says how often to take one.
 ARG BUILD_FROM=ghcr.io/ggml-org/llama.cpp:server-b13741
 FROM ${BUILD_FROM}

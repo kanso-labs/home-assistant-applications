@@ -68,9 +68,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def list_files(self, repository, allowed):
         # Hugging Face answers 401, not 404, for a repository that is not there.
         if repository not in REPOSITORIES or (repository.endswith('-private') and not allowed):
-            return self.answer(401)
+            self.answer(401)
+            return
         if repository.endswith('-busy') and first(self.path):
-            return self.answer(503)
+            self.answer(503)
+            return
         files = []
         for name, data in sorted(REPOSITORIES[repository].items()):
             oid = hashlib.sha256(data).hexdigest()
@@ -85,15 +87,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # A gated repository lists its files to anyone and sends them to no one
         # who has not accepted its terms.
         if repository.endswith(('-gated', '-private')) and not allowed:
-            return self.answer(401)
+            self.answer(401)
+            return
         data = REPOSITORIES.get(repository, {}).get(name)
         if data is None:
-            return self.answer(404)
+            self.answer(404)
+            return
         start = 0
         if self.headers.get('Range'):
             start = int(self.headers['Range'].removeprefix('bytes=').rstrip('-'))
         if start >= len(data):
-            return self.answer(416)
+            self.answer(416)
+            return
         rest = data[start:]
         self.send_response(206 if start else 200)
         if start:

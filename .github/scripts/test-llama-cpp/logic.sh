@@ -40,7 +40,7 @@ model owner/split/Q4_K_M/Split-Q4_K_M-00001-of-00003.gguf
 model owner/split/Q4_K_M/Split-Q4_K_M-00002-of-00003.gguf
 model owner/split/Q4_K_M/Split-Q4_K_M-00003-of-00003.gguf
 model owner/split/Split-Q8_0.gguf
-for name in busy corrupt dropped gated huge private stuck; do
+for name in busy corrupt dropped filling-stuck gated huge private stuck; do
   model "owner/is-${name}/Some-Q4_K_M.gguf" 200000
 done
 model owner/preset/Some-Q4_K_M.gguf
@@ -59,6 +59,10 @@ cat > "${work}/driver.sh" << 'SCRIPT'
 set -o errexit -o errtrace -o nounset -o pipefail
 bashio::config.has_value() { jq -e --arg k "$1" '.[$k] != null and .[$k] != ""' "${WORK}/options.json" > /dev/null; }
 bashio::config() { jq -r --arg k "$1" '.[$k]' "${WORK}/options.json"; }
+# A disk with as much room as the test says, once it says so.
+df() {
+  if [[ -f "${WORK}/available" ]]; then printf 'Avail\n%s\n' "$(cat "${WORK}/available")"; else command df "$@"; fi
+}
 for level in info warning error; do
   eval "bashio::log.${level}() { echo \"${level}: \$*\" >&2; }"
 done
@@ -77,14 +81,16 @@ readonly defaults='{
 }'
 fresh() { rm -rf "${work}/data" && mkdir -p "${work}/data" "${work}/config" && : > "${work}/requests"; }
 # Runs the application with these options over the defaults. Its log is left in
-# the log file and its arguments in the arguments file.
+# the log file and its arguments in the arguments file. Nothing here takes more
+# than a few seconds, so one that retries where it should give up is cut off.
 start() {
   jq -n --argjson defaults "${defaults}" "\$defaults + (${1:-{\}})" > "${work}/options.json"
   WORK="${work}" LIBRARY="${library}" HF_ENDPOINT="http://127.0.0.1:${port}" \
     LLAMA_CPP_MODELS_DIR="${work}/data/models" LLAMA_CPP_CONFIG_DIR="${work}/config" \
     LLAMA_CPP_PROMPT_CACHE_DIR="${work}/data/prompt-cache" LLAMA_CPP_RETRY_DELAY=1 \
-    LLAMA_CPP_PROGRESS_INTERVAL=1 LLAMA_CPP_MEMINFO="${work}/meminfo" \
-    bash "${work}/driver.sh" > "${work}/arguments" 2> "${work}/log"
+    LLAMA_CPP_PROGRESS_INTERVAL=1 LLAMA_CPP_SPACE_INTERVAL=0.5 \
+    LLAMA_CPP_MEMINFO="${work}/meminfo" LLAMA_CPP_APP_DIR="${work}/app" \
+    timeout 30 bash "${work}/driver.sh" > "${work}/arguments" 2> "${work}/log"
 }
 starts() { if start "${2}"; then pass "${1}"; else fail "${1}"; fi; }
 refuses() {
@@ -102,6 +108,19 @@ argument() { grep -x -A 1 -- "${1}" "${work}/arguments" | tail -n 1; }
 is() { if [[ "${2}" == "${3}" ]]; then pass "${1}"; else fail "${1}: '${2}' rather than '${3}'"; fi; }
 requests() { grep -c "${1}" "${work}/requests" || true; }
 echo 'MemAvailable:   16000000 kB' > "${work}/meminfo"
+
+# llama.cpp itself, as far as the application asks it anything before starting.
+mkdir "${work}/app"
+cat > "${work}/app/llama-server" << 'SCRIPT'
+#!/bin/sh
+echo 'version: 1.2.0-dev (build 13741, commit 0000000)' >&2
+SCRIPT
+cat > "${work}/app/llama" << 'SCRIPT'
+#!/bin/sh
+echo 'a line of its log' >&2
+echo 'Host 1305 4146 638 '
+SCRIPT
+chmod +x "${work}/app/llama-server" "${work}/app/llama"
 
 echo 'Options'
 fresh
@@ -121,15 +140,20 @@ is 'threads are passed' "$(argument --threads)" 3
 is 'minutes become seconds' "$(argument --sleep-idle-seconds)" 300
 is 'the cache in memory is limited' "$(argument --cache-ram)" 64
 is 'the cache on disk has the same limit' "$(argument --cache-disk-max-size)" 64
-is 'the cache on disk has a folder' "$(stat -c %a "$(argument --cache-disk)")" 700
+is 'the cache on disk is the one of this build' "$(argument --cache-disk)" "${work}/data/prompt-cache/13741"
+is 'and private' "$(stat -c %a "${work}/data/prompt-cache")" 700
 is 'debug is passed' "$(argument --log-verbosity)" 5
 is 'a quoted extra argument stays whole' "$(argument --x)" '{"a b": 1}'
 is 'the key is given twice' "$(grep '^KEY=' "${work}/arguments")" "KEY=${key},${key}"
+mkdir "${work}/data/prompt-cache/13700" && start '{prompt_cache_mb: 64}'
+is 'the cache of an earlier build is deleted' "$(ls "${work}/data/prompt-cache")" 13741
 starts 'the prompt cache can be turned off' '{}'
 if [[ -e "${work}/data/prompt-cache" ]]; then fail 'its folder is deleted'; else pass 'its folder is deleted'; fi
 refuses 'a model that is not a repository is refused' '{model: "just-a-name"}' 'has to be a Hugging Face repository'
 refuses 'a model that climbs out of the folder is refused' '{model: "../etc"}' 'has to be a Hugging Face repository'
 refuses 'a key with a comma is refused' '{api_key: "one,two"}' 'comma or a space'
+refuses 'a key llama-server would take a quote off is refused' '{api_key: "\"abc"}' 'start with a double quote'
+starts 'a key with a quote further in is not' '{api_key: "ab\"c"}'
 refuses 'a token that could add a header is refused' '{huggingface_token: "hf_a\nX-Other: b"}' 'not a Hugging Face token'
 refuses 'an unclosed quote is refused' "{extra_args: \"--x 'a\"}" 'never closed'
 
@@ -159,9 +183,15 @@ logged 'and the wait is logged' 'HTTP 503.*Trying again'
 starts 'a dropped download carries on' '{model: "owner/is-dropped"}'
 is 'from where it stopped' "$(grep dropped/resolve "${work}/requests" | cut -d ' ' -f 2 | paste -s -d ' ')" '- bytes=100002-'
 cmp -s "${hub}/owner/is-dropped/Some-Q4_K_M.gguf" "$(argument --model)" && pass 'and the file is whole' || fail 'and the file is whole'
-refuses 'a corrupt download is refused' '{model: "owner/is-corrupt"}' 'do not match'
+refuses 'a corrupt download is refused' '{model: "owner/is-corrupt"}' 'arrived broken twice'
 is 'after a second try' "$(requests corrupt/resolve)" 2
 is 'and nothing of it is kept' "$(find "${work}/data/models/owner/is-corrupt" -type f | wc -l)" 0
+refuses 'the next start refuses it at once' '{model: "owner/is-corrupt"}' 'downloaded twice before'
+is 'without downloading it' "$(requests corrupt/resolve)" 2
+jq --null-input --raw-output '"owner/is-corrupt\t1111"' > "${work}/data/models/.broken"
+refuses 'unless Hugging Face lists another hash' '{model: "owner/is-corrupt"}' 'arrived broken twice'
+start '{}'
+refuses 'or another model was chosen in between' '{model: "owner/is-corrupt"}' 'arrived broken twice'
 refuses 'a repository that is not there is refused' '{model: "owner/missing"}' 'no such repository'
 refuses 'a model larger than the disk is refused' '{model: "owner/is-huge"}' 'The disk has'
 is 'before any of it is downloaded' "$(requests huge/resolve)" 0
@@ -171,14 +201,28 @@ start '{model: "owner/is-stuck"}' &
 running=$!
 until [[ -s "${work}/data/models/owner/is-stuck/Some-Q4_K_M.gguf.part" ]]; do sleep 0.1; done
 sleep 1.5
-pkill -TERM -f "${work}/driver.sh"
+pkill -TERM -f "^bash ${work}/driver.sh"
 code=0
 wait "${running}" || code=$?
 is 'a stop during a download is not a failure' "${code}" 0
-logged 'its progress was logged' 'Downloading Some-Q4_K_M.gguf: .* of 200.1 kB, 49%'
+logged 'its progress was logged' 'Downloading Some-Q4_K_M.gguf: .* of 200.0 kB, 49%'
 if pgrep -f "is-stuck/resolve" > /dev/null; then fail 'curl is stopped with it'; else pass 'curl is stopped with it'; fi
 start '{model: "owner/is-stuck"}'
 if [[ "$(tail -n 1 "${work}/requests")" == *bytes=[1-9]* ]]; then pass 'the next start carries on'; else fail 'the next start carries on'; fi
+
+fresh
+echo 9000000000 > "${work}/available"
+start '{model: "owner/is-filling-stuck"}' &
+running=$!
+until [[ -s "${work}/data/models/owner/is-filling-stuck/Some-Q4_K_M.gguf.part" ]]; do sleep 0.1; done
+echo 1000000000 > "${work}/available"
+code=0
+wait "${running}" || code=$?
+is 'a disk that fills stops the download' "${code}" 1
+logged 'and says so' 'error: .*running out of space'
+is 'and leaves nothing of it behind' "$(find "${work}/data/models" -type f | wc -l)" 0
+refuses 'and it is not started again without room' '{model: "owner/is-filling-stuck"}' 'The disk has'
+rm "${work}/available"
 
 echo 'Secrets'
 fresh
@@ -212,9 +256,13 @@ logged 'an unused model is mentioned' 'not in use take 3'
 is 'and kept' "$(find "${work}/data/models" -name '*.gguf' | wc -l)" 2
 start '{model: "owner/untagged", delete_unused_models: true}'
 is 'unless asked to delete it' "$(find "${work}/data/models" -name '*.gguf')" "${work}/data/models/owner/untagged/Only-IQ2.gguf"
-echo 'MemAvailable:   1 kB' > "${work}/meminfo"
-starts 'a model larger than memory still starts' '{}'
-logged 'with a warning' 'warning: This model does not fit'
+logged 'the context is counted' 'at a time, 5.0 GB'
+echo 'MemAvailable:   4000000 kB' > "${work}/meminfo"
+starts 'a context larger than memory still starts' '{}'
+logged 'with a warning' 'warning: This does not fit'
+echo 'exit 1' > "${work}/app/llama"
+starts 'without an estimate of the context it starts too' '{}'
+logged 'and says that it is not counted' 'not counted here'
 
 if [[ ${failures} -gt 0 ]]; then
   echo "${failures} check(s) failed."

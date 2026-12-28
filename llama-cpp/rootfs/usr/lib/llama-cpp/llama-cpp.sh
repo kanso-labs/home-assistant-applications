@@ -12,8 +12,12 @@
 readonly models_dir="${LLAMA_CPP_MODELS_DIR:-/data/models}"
 readonly prompt_cache_dir="${LLAMA_CPP_PROMPT_CACHE_DIR:-/data/prompt-cache}"
 readonly config_dir="${LLAMA_CPP_CONFIG_DIR:-/config}"
+readonly app_dir="${LLAMA_CPP_APP_DIR:-/app}"
 readonly retry_delay_first="${LLAMA_CPP_RETRY_DELAY:-10}"
 readonly progress_interval="${LLAMA_CPP_PROGRESS_INTERVAL:-30}"
+# How often the disk is looked at during a download. At 1 Gbit/s, five seconds
+# are 600 MB, less than the margin below.
+readonly space_interval="${LLAMA_CPP_SPACE_INTERVAL:-5}"
 # The variable Hugging Face's own tools read for a mirror.
 readonly endpoint="${HF_ENDPOINT:-https://huggingface.co}"
 
@@ -26,7 +30,7 @@ download_pid=''
 timer_pid=''
 
 gb() {
-  numfmt --to=si --format='%.1f' "${1}" | sed -E 's/([A-Za-z]?)$/ \1B/'
+  numfmt --to=si --round=nearest --format='%.1f' "${1}" | sed -E 's/([A-Za-z]?)$/ \1B/'
 }
 
 option() {
@@ -65,9 +69,15 @@ read_options() {
     return 1
   fi
 
-  # llama-server takes a comma as the end of one key and the start of the next.
+  # llama-server reads its keys as a row of CSV: a comma ends one key and starts
+  # the next, and a double quote at the start is taken off. The key it checked
+  # for would not be the one typed here. A quote further in is kept as it is.
   if [[ -n "${api_key}" && ! "${api_key}" =~ ^[^,[:space:][:cntrl:]]+$ ]]; then
     bashio::log.error "api_key cannot contain a comma or a space."
+    return 1
+  fi
+  if [[ "${api_key}" == '"'* ]]; then
+    bashio::log.error "api_key cannot start with a double quote."
     return 1
   fi
   if [[ -n "${huggingface_token}" && ! "${huggingface_token}" =~ ^[A-Za-z0-9_-]+$ ]]; then
@@ -94,6 +104,12 @@ read_options() {
 # ------------------------------------------------------------------------------
 # Sets model_path, model_id and model_size.
 resolve_model() {
+  # Another choice of model, even one that fails, lets a broken one be tried
+  # again.
+  if [[ -f "${broken_record}" && ( -n "${model_file}" || "$(cut -f 1 "${broken_record}")" != "${model}" ) ]]; then
+    rm -f "${broken_record}"
+  fi
+
   if [[ -n "${model_file}" ]]; then
     use_own_file || return 1
   else
@@ -264,6 +280,7 @@ download_model() {
     sizes+=("${size}")
     hashes+=("${hash}")
   done <<< "${chosen}"
+  not_broken_before "${hashes[@]}" || return 1
 
   # What this download keeps, if the others have to go to make room for it.
   files=()
@@ -283,7 +300,10 @@ download_model() {
   if [[ ${present} -gt 0 ]]; then
     bashio::log.info "$(gb "${present}") of it is already here."
   fi
-  has_room $((total - present)) || return 1
+  if ! has_room $((total - present)); then
+    rm -f "${files[@]}"
+    return 1
+  fi
 
   for index in "${!paths[@]}"; do
     download_file "${repository}" "${paths[index]}" "${sizes[index]}" "${hashes[index]}" || return 1
@@ -292,6 +312,27 @@ download_model() {
   printf "${repository}/%s\n" "${paths[@]}" > "${record}.new"
   mv "${record}.new" "${record}"
   bashio::log.info "Downloaded ${model}. It is kept in /data/models, and later starts use it without downloading it again."
+}
+
+# Home Assistant can start the application again each time it stops, and a file
+# that always arrives broken, because of failing memory or a proxy that changes
+# it, would then be downloaded without end. So the hash that never matched is
+# kept, and the same model with the same hash is refused before any download.
+readonly broken_record="${models_dir}/.broken"
+
+not_broken_before() {
+  [[ -f "${broken_record}" ]] || return 0
+  local broken_model broken_hash hash
+  IFS=$'\t' read -r broken_model broken_hash < "${broken_record}" || true
+  if [[ "${broken_model}" == "${model}" ]]; then
+    for hash in "$@"; do
+      if [[ "${hash}" == "${broken_hash}" ]]; then
+        bashio::log.error "${model} was downloaded twice before, and arrived broken both times, so it is not downloaded again. The machine's memory or disk may be failing, or something on the network may be changing the file."
+        bashio::log.error "To try again, choose another model, start the application, and then choose this one again."
+        return 1
+      fi
+    done
+  fi
 }
 
 describe() {
@@ -328,9 +369,11 @@ available_bytes() {
   df --block-size=1 --output=avail "${models_dir}" | tail -n 1 | tr -d ' '
 }
 
-# The prompt cache has to fit on the disk as well.
+# The saved prompt cache has to fit on the disk as well. llama-server removes old
+# files only once a new one is written, and one file can be the whole cache, so
+# it is counted twice.
 has_room() {
-  local needed=$((${1} + prompt_cache_mb * 1024 * 1024 + disk_margin)) available
+  local needed=$((${1} + 2 * prompt_cache_mb * 1024 * 1024 + disk_margin)) available
   available="$(available_bytes)"
   if [[ ${available} -lt ${needed} && "${delete_unused_models}" == 'true' ]]; then
     bashio::log.info "The disk is short of space, so the other models are deleted before the download rather than after it."
@@ -338,7 +381,7 @@ has_room() {
     available="$(available_bytes)"
   fi
   if [[ ${available} -lt ${needed} ]]; then
-    bashio::log.error "The disk has $(gb "${available}") free and this needs $(gb "${needed}"): $(gb "${1}") to download, ${prompt_cache_mb} MB for the prompt cache, and $(gb "${disk_margin}") left over for Home Assistant."
+    bashio::log.error "The disk has $(gb "${available}") free and this needs $(gb "${needed}"): $(gb "${1}") to download, up to $((2 * prompt_cache_mb)) MB for the prompt cache, and $(gb "${disk_margin}") left over for Home Assistant."
     bashio::log.error "Free some space, choose a smaller model, or turn on delete_unused_models if an earlier model is still here."
     return 1
   fi
@@ -362,7 +405,7 @@ download_file() {
   local repository="${1}" path="${2}" size="${3}" hash="${4}"
   local target="${models_dir}/${repository}/${path}"
   local part="${target}.part" answer="${target}.status"
-  local delay="${retry_delay_first}" broken=0 before now status finished code
+  local delay="${retry_delay_first}" discarded=0 before now status code
 
   if [[ -f "${target}" ]]; then
     return 0
@@ -370,38 +413,27 @@ download_file() {
   mkdir -p "$(dirname "${target}")"
 
   while :; do
-    before=0
-    if [[ -f "${part}" ]]; then
-      before="$(total_size "${part}")"
-    fi
+    before="$(size_so_far "${part}")"
 
     if [[ ${before} -lt ${size} ]]; then
       huggingface --fail --continue-at - --output "${part}" \
         "${endpoint}/${repository}/resolve/main/${path}" > "${answer}" &
       download_pid=$!
       status=0
-      while :; do
-        sleep "${progress_interval}" &
-        timer_pid=$!
-        finished=''
-        status=0
-        wait -n -p finished "${download_pid}" "${timer_pid}" || status=$?
-        if [[ "${finished:-}" != "${timer_pid}" ]]; then
-          break
-        fi
-        now=0
-        if [[ -f "${part}" ]]; then now="$(total_size "${part}")"; fi
-        bashio::log.info "Downloading ${path##*/}: $(gb "${now}") of $(gb "${size}"), $((now * 100 / size))%."
-      done
-      kill "${timer_pid}" 2> /dev/null || true
-      wait "${timer_pid}" 2> /dev/null || true
+      watch_download "${part}" "${path##*/}" "${size}" || status=$?
       download_pid=''
-      timer_pid=''
       code="$(cat "${answer}")"
       rm -f "${answer}"
+      now="$(size_so_far "${part}")"
 
-      now=0
-      if [[ -f "${part}" ]]; then now="$(total_size "${part}")"; fi
+      # 23 is curl's own, for a write that failed.
+      if [[ ${status} -eq 23 || ${status} -eq ${out_of_space} ]]; then
+        # Home Assistant's database is on this disk, and needs the room more.
+        rm -f "${files[@]}"
+        bashio::log.error "The disk is running out of space, so the download was stopped and what there was of it deleted. Free some space, or choose a smaller model."
+        return 1
+      fi
+
       if [[ ${status} -ne 0 || ${now} -lt ${size} ]]; then
         case "${code}" in
           401 | 403 | 404)
@@ -409,14 +441,10 @@ download_file() {
             return 1
             ;;
         esac
-        if [[ ${status} -eq 23 ]]; then
-          bashio::log.error "The model could not be written to the disk. Check that it is not full."
-          return 1
-        fi
         # 33: the server cannot carry on from the middle. 416: what is here is
         # not the start of the file any more.
         if [[ ${status} -eq 33 || "${code}" == '416' ]]; then
-          rm -f "${part}"
+          discard "${part}" "${hash}" || return 1
         fi
         # Any progress means the connection is worth trying again soon.
         if [[ ${now} -gt ${before} ]]; then
@@ -428,19 +456,68 @@ download_file() {
       fi
     fi
 
-    if [[ "$(total_size "${part}")" -eq "${size}" ]] && has_hash "${part}" "${hash}"; then
+    if [[ "$(size_so_far "${part}")" -eq "${size}" ]] && has_hash "${part}" "${hash}"; then
       mv "${part}" "${target}"
       return 0
     fi
 
-    rm -f "${part}"
-    broken=$((broken + 1))
-    if [[ ${broken} -ge 2 ]]; then
-      bashio::log.error "${path##*/} arrived twice with contents that do not match what Hugging Face lists. Start the application again to try once more."
-      return 1
-    fi
+    discard "${part}" "${hash}" || return 1
     bashio::log.warning "${path##*/} does not match what Hugging Face lists, so it is downloaded again."
   done
+}
+
+size_so_far() {
+  if [[ -f "${1}" ]]; then
+    total_size "${1}"
+  else
+    echo 0
+  fi
+}
+
+# Throws away what was downloaded, and fails the second time.
+discard() {
+  rm -f "${1}"
+  discarded=$((discarded + 1))
+  if [[ ${discarded} -ge 2 ]]; then
+    printf '%s\t%s\n' "${model}" "${2}" > "${broken_record}"
+    bashio::log.error "The download of ${model} arrived broken twice, so it is not tried again. The machine's memory or disk may be failing, or something on the network may be changing the file."
+    bashio::log.error "To try again, choose another model, start the application, and then choose this one again."
+    return 1
+  fi
+}
+
+# Waits for the download in download_pid, and returns what curl did. It logs the
+# progress on the way, and stops the download while the margin is still free.
+readonly out_of_space=200
+
+watch_download() {
+  local part="${1}" name="${2}" size="${3}"
+  local status finished now logged="${SECONDS}"
+  while :; do
+    sleep "${space_interval}" &
+    timer_pid=$!
+    finished=''
+    status=0
+    wait -n -p finished "${download_pid}" "${timer_pid}" || status=$?
+    if [[ "${finished:-}" != "${timer_pid}" ]]; then
+      break
+    fi
+    if [[ "$(available_bytes)" -lt ${disk_margin} ]]; then
+      kill "${download_pid}" 2> /dev/null || true
+      wait "${download_pid}" 2> /dev/null || true
+      timer_pid=''
+      return "${out_of_space}"
+    fi
+    if [[ $((SECONDS - logged)) -ge ${progress_interval} ]]; then
+      logged="${SECONDS}"
+      now="$(size_so_far "${part}")"
+      bashio::log.info "Downloading ${name}: $(gb "${now}") of $(gb "${size}"), $((now * 100 / size))%."
+    fi
+  done
+  kill "${timer_pid}" 2> /dev/null || true
+  wait "${timer_pid}" 2> /dev/null || true
+  timer_pid=''
+  return "${status}"
 }
 
 has_hash() {
@@ -478,22 +555,53 @@ unused_models() {
 # ------------------------------------------------------------------------------
 # Memory
 # ------------------------------------------------------------------------------
-# Says what the model needs beside what there is, and never stops the start: a
-# model larger than memory still runs, read from the disk over and over.
+# Says what the model needs beside what there is, and never stops the start: the
+# kernel decides, and it can only be right about memory it was asked for. Most
+# weights are copied into a layout the processor reads faster, so a model that
+# does not fit is not read from the disk as it goes: llama-server is killed.
 report_memory() {
-  local available
+  local available context needed what
   available="$(awk '/^MemAvailable:/ { printf "%d", $2 * 1024 }' "${LLAMA_CPP_MEMINFO:-/proc/meminfo}")"
-  bashio::log.info "Model: $(gb "${model_size}"). Context: ${context_size} tokens for each of ${parallel_slots} at a time. Memory available: $(gb "${available}")."
-  if [[ ${model_size} -gt ${available} ]]; then
-    bashio::log.warning "This model does not fit in the memory available. It will be very slow, and can slow down or stop everything else on this machine. Choose a smaller model."
-  elif [[ $((model_size + prompt_cache_mb * 1024 * 1024 + disk_margin)) -gt ${available} ]]; then
-    bashio::log.warning "This model leaves little memory for its context, its prompt cache and the rest of this machine. If anything becomes slow, lower prompt_cache_mb or context_size, or choose a smaller model."
+  context="$(context_memory)"
+  needed=$((model_size + ${context:-0} + prompt_cache_mb * 1024 * 1024))
+  what="${context_size} tokens for each of ${parallel_slots} at a time"
+  if [[ -n "${context}" ]]; then
+    what+=", $(gb "${context}")"
+  else
+    what+=", which is not counted here and takes more the larger it is"
   fi
+  bashio::log.info "Model: $(gb "${model_size}"). Context: ${what}. Prompt cache: up to ${prompt_cache_mb} MB. In all $(gb "${needed}"), and $(gb "${available}") of memory is available."
+  if [[ $((model_size + ${context:-0})) -gt ${available} ]]; then
+    bashio::log.warning "This does not fit in the memory available. llama-server will most likely be killed, and other applications with it. Choose a smaller model, or lower context_size or parallel_slots."
+  elif [[ $((needed + disk_margin)) -gt ${available} ]]; then
+    bashio::log.warning "This leaves little memory for the rest of the machine. If anything becomes slow or stops, lower prompt_cache_mb or context_size, or choose a smaller model."
+  fi
+}
+
+# What the context and the buffers around it take, in bytes, from llama.cpp's
+# own estimate, which reads the model's header and allocates nothing. It prints
+# "Host <model> <context> <compute>" in MiB. Prints nothing if that ever changes.
+context_memory() {
+  (cd "${app_dir}" && timeout 60 ./llama fit-params --model "${model_path}" \
+    --ctx-size $((context_size * parallel_slots)) --parallel "${parallel_slots}" --fit-print on 2> /dev/null) \
+    | awk '$1 == "Host" && NF == 4 && $3 $4 ~ /^[0-9]+$/ { printf "%d", ($3 + $4) * 1024 * 1024; exit }' || true
 }
 
 # ------------------------------------------------------------------------------
 # llama-server
 # ------------------------------------------------------------------------------
+# The number of llama.cpp's build. What one build saved is not given to another:
+# the files carry a format version, but upstream still calls them experimental.
+server_build() {
+  local version
+  version="$( (cd "${app_dir}" && ./llama-server --version) 2>&1 || true)"
+  if [[ "${version}" =~ build[[:space:]:]+([0-9]+) ]]; then
+    echo "${BASH_REMATCH[1]}"
+  else
+    echo 'unknown'
+  fi
+}
+
 build_arguments() {
   local -A levels=([error]=1 [warning]=2 [info]=3 [debug]=5)
 
@@ -523,10 +631,14 @@ build_arguments() {
   # What the prompt cache holds in memory is written here on the way out, and
   # read back by the first request that starts the same way.
   if [[ ${prompt_cache_mb} -gt 0 ]]; then
-    mkdir -p "${prompt_cache_dir}"
+    local build cache
+    build="$(server_build)"
+    cache="${prompt_cache_dir}/${build}"
+    mkdir -p "${cache}"
     chmod 700 "${prompt_cache_dir}"
+    find "${prompt_cache_dir}" -mindepth 1 -maxdepth 1 ! -name "${build}" -exec rm -r -f {} +
     arguments+=(
-      --cache-disk "${prompt_cache_dir}"
+      --cache-disk "${cache}"
       --cache-disk-max-size "${prompt_cache_mb}"
       # The default, 1024, suits a GPU. A processor takes long enough over 256
       # tokens for reading them back to be worth it.

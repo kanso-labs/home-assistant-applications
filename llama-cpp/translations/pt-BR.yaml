@@ -3,7 +3,8 @@ configuration:
     description: >-
       Uma chave que toda requisição precisa trazer. Defina uma antes de abrir a
       porta. Deixe vazio para que qualquer coisa na rede interna do Home
-      Assistant possa perguntar. Não pode ter vírgula nem espaço.
+      Assistant possa perguntar. Não pode ter vírgula nem espaço, nem começar
+      com aspas duplas.
     name: Chave de API
   context_size:
     description: >-

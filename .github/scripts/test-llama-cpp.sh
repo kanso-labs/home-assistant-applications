@@ -130,8 +130,9 @@ request() {
 api() { request -H "Authorization: Bearer ${key}" -H 'Content-Type: application/json' "$@"; }
 status() { request -o /dev/null -w '%{http_code}' "$@"; }
 
-# As ingress asks: from the Supervisor, without Accept-Encoding, and naming the
-# address the browser is on.
+# As ingress asks: from the Supervisor, and naming the address the browser is on.
+# Home Assistant takes Accept-Encoding off, and Supervisor's HTTP client puts
+# its own back today, so both are asked for.
 ingress() {
   docker exec -i "${prefix}-supervisor" curl -s --max-time 120 -H 'Host: homeassistant.local:8123' \
     -H 'Origin: http://homeassistant.local:8123' -H 'Sec-Fetch-Site: same-origin' "$@"
@@ -182,6 +183,8 @@ check 'an answer can be streamed' grep -q '^data: \[DONE\]' <<< "${answer}"
 echo 'Opening the chat page'
 answer="$(ingress "http://${host}:8099/")"
 check 'ingress gets the page, uncompressed' grep -q -i '<!doctype html>' <<< "${answer}"
+check 'and compressed when it asks for that' \
+  grep -q -i '<!doctype html>' <<< "$(ingress --compressed -H 'Accept-Encoding: gzip, deflate' "http://${host}:8099/")"
 script="$(grep -o -m 1 '_app/immutable/entry/start[^"]*\.js' <<< "${answer}" | head -n 1 || true)"
 check 'and its scripts' test "$(ingress -o /dev/null -w '%{http_code}' "http://${host}:8099/${script:-missing}")" = 200
 answer="$(ingress -H "Authorization: Bearer ${key}" -H 'Content-Type: application/json' \
@@ -209,6 +212,16 @@ answer="$(chat "${tools}")"
 check 'the first prompt comes out of the saved cache' answered '.timings.cache_n > 256'
 echo "    timings: $(jq -c '.timings | {cache_n, prompt_n}' <<< "${answer}")"
 docker stop -t 60 "${app}" > /dev/null
+keep_logs
+
+# As the kernel does when memory runs out. s6 would start it again for ever.
+echo 'Killing llama-server'
+start
+check 'it is healthy before that' wait_for 120 healthy
+docker exec "${app}" pkill -KILL -x llama-server
+check 'the application stops rather than starting it again' wait_for 30 stopped
+check 'as a failure' test "$(exit_code)" = 137
+check 'and says that memory probably ran out' grep -q 'ran out of memory' <<< "$(logs)"
 keep_logs
 
 echo 'Starting with a model that is not there'

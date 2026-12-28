@@ -20,9 +20,9 @@ tests.
 
 1. Add this repository to your Home Assistant instance.
 2. Install the "llama.cpp" application.
-3. Check that the machine has the memory and the disk space for the model, 2.7
-   GB of each for the default one, with a few more to spare. See Choosing a
-   model below.
+3. Check that the machine has room for the model. The default one is a 2.7 GB
+   download, needs about 6 GB free on the disk to start it, and takes a few GB
+   of memory. See Choosing a model below.
 4. Start it, and follow the **Log** tab.
 5. Connect Home Assistant to it, as described below.
 
@@ -94,9 +94,13 @@ then waits for the model to be read from the disk again, which takes from
 seconds on an SSD to minutes on an SD card. Home Assistant can give up on a
 request that takes too long.
 
-**API key** is worth setting even with the port closed, if other applications
-you do not fully trust run on the same Home Assistant, and has to be set before
-opening the port. It is never logged.
+**API key** should be long and random, 32 characters or more, since nothing
+limits how often one can be guessed. It cannot have a comma or a space, or start
+with a double quote. It is worth setting even with the port closed, if other
+applications you do not fully trust run on the same Home Assistant, and has to
+be set before opening the port. This application never logs it. `llama-server`
+by itself would log the last four characters of a key, and is started in a way
+that makes it log only that there is one.
 
 **Extra arguments** is an escape hatch, and unsupported. It is split as a shell
 would split it, quotes included, and passed to `llama-server` after everything
@@ -135,8 +139,14 @@ four threads:
 _The table is still being measured, and is filled in before this application is
 released._
 
-If a model does not fit, the log warns about it and it starts anyway. It then
-runs from the disk, extremely slowly, and can slow down everything else.
+At each start the log adds up the model, its context and the prompt cache, and
+compares them with the memory available. **If they do not fit, it warns and
+starts anyway**, and what most likely happens is that Linux kills `llama-server`
+for running the machine out of memory, and possibly other applications with it.
+The application then stops, and the log says so. Choose a smaller model, or
+lower the context size, the parallel requests or the prompt cache. The context
+is llama.cpp's own estimate, and grows with both the context size and the
+parallel requests: for the default model, 131072 tokens take about 5 GB.
 
 **On a slow processor, reading is what takes the time.** The instructions and
 the device list of a home are thousands of tokens, and a small computer reads
@@ -223,10 +233,11 @@ of the prompt is changing. The same numbers are in the log at `info`.
 sign-in. It is there to try a model out: it does not see your devices, and its
 conversations are kept in your browser. It asks for the API key if one is set.
 
-`llama-server` only sends the page compressed, which Home Assistant's ingress
-does not ask for, so nginx stands between the two, inside the application only.
-Until `llama-server` starts, it says so instead of showing an error. The API
-does not go through it.
+`llama-server` only sends the page to a browser that accepts it compressed, and
+ingress does not reliably pass that on, so nginx stands between the two, inside
+the application only. Until `llama-server` starts, it says so instead of showing
+an error. The page and what it asks go through it. Home Assistant's integration
+and everything else that uses the API reach `llama-server` directly.
 
 ## Ports
 
@@ -255,12 +266,20 @@ so that changing back needs no download. The log says how much space the unused
 ones take, and **Delete unused models** deletes them. Uninstalling the
 application deletes them all.
 
-A download that would leave less than 1 GB free on the disk is not started.
+A download is not started unless it leaves 1 GB free on the disk, and room for
+twice the prompt cache. If something else fills the disk meanwhile, the download
+stops and what there was of it is deleted.
+
+A download is checked against the hash Hugging Face lists. One that arrives
+broken twice is not tried again, so that a failing machine does not download it
+for ever. To try again, choose another model, start the application, and then
+choose the first one again.
 
 **The saved prompt cache holds the text of recent prompts**, which includes the
 names and states of your devices and what was said. It is readable only inside
-this application, and never larger than the **Prompt cache** option. Setting
-that to `0` deletes it.
+this application. It is held to the **Prompt cache** option, and can pass it by
+one file, so up to twice, while a new one is being written. An update to
+llama.cpp starts it empty. Setting that to `0` deletes it.
 
 ## Backups
 
@@ -274,9 +293,9 @@ them.
 
 ## Updates
 
-llama.cpp publishes several builds a day. This application takes one about once
-a month, since each update downloads the image again and unloads the model. The
-downloaded model is kept.
+llama.cpp makes several builds a day, and publishes an image of about one. This
+application takes one about once a month, since each update downloads the image
+again and unloads the model. The downloaded model is kept.
 
 ## Support
 
