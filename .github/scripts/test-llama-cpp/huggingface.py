@@ -58,6 +58,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
 
         path = self.path.split('?')[0].strip('/')
+        # Hugging Face sends a repository named in another case to its own name.
+        for repository in REPOSITORIES:
+            at = path.lower().find(repository.lower())
+            if at >= 0 and path[at : at + len(repository)] != repository:
+                self.answer(307, headers={'Location': f'/{path[:at]}{repository}{path[at + len(repository) :]}'})
+                return
         if path.startswith('api/models/'):
             repository = path.removeprefix('api/models/').removesuffix('/tree/main')
             self.list_files(repository, allowed)

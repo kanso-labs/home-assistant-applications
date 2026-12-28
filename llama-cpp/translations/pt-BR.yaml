@@ -59,7 +59,8 @@ configuration:
     name: Cache de prompts
   reasoning:
     description: >-
-      Se o modelo pensa antes de responder. On melhora as respostas a perguntas
+      Se o modelo pensa antes de responder, a não ser que a requisição ou a
+      página de chat diga outra coisa. On melhora as respostas a perguntas
       difíceis e deixa toda resposta bem mais lenta. Auto deixa a escolha com o
       modelo.
     name: Raciocínio

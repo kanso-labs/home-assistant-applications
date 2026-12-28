@@ -56,9 +56,9 @@ configuration:
     name: Prompt cache
   reasoning:
     description: >-
-      Whether the model thinks before it answers. On gives better answers to
-      hard questions and makes every answer much slower. Auto leaves it to the
-      model.
+      Whether the model thinks before it answers, unless a request or the chat
+      page says otherwise. On gives better answers to hard questions and makes
+      every answer much slower. Auto leaves it to the model.
     name: Reasoning
   threads:
     description: >-

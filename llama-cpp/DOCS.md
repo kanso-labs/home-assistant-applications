@@ -35,21 +35,21 @@ there and ask Hugging Face for nothing.
 
 ## Configuration
 
-| Option               | Default                          | What it sets                                                        |
-| -------------------- | -------------------------------- | ------------------------------------------------------------------- |
-| Model                | `unsloth/Qwen3.5-4B-GGUF:Q4_K_M` | The model to download, as `repository:quantization`                 |
-| Model file           | none                             | A `.gguf` file of your own, used instead of Model                   |
-| Hugging Face token   | none                             | For a model whose page asks you to sign in                          |
-| Delete unused models | off                              | Deletes earlier models once the current one is here                 |
-| Context size         | `8192`                           | How many tokens one request can use, its answer included            |
-| Reasoning            | `off`                            | Whether the model thinks before it answers                          |
-| Parallel requests    | `1`                              | How many requests are answered at the same time                     |
-| Threads              | automatic                        | How many processor threads to use                                   |
-| Prompt cache         | `1024`                           | MB of memory for prompts already read, and up to twice that of disk |
-| Unload after         | never                            | Minutes without a request before the model's memory is freed        |
-| API key              | none                             | The key every request has to carry                                  |
-| Extra arguments      | none                             | Anything else to pass to `llama-server`                             |
-| Log level            | `info`                           | `error`, `warning`, `info` or `debug`                               |
+| Option               | Default                          | What it sets                                                                                 |
+| -------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| Model                | `unsloth/Qwen3.5-4B-GGUF:Q4_K_M` | The model to download, as `repository:quantization`                                          |
+| Model file           | none                             | A `.gguf` file of your own, used instead of Model                                            |
+| Hugging Face token   | none                             | For a model whose page asks you to sign in                                                   |
+| Delete unused models | off                              | Deletes earlier models once the current one is here                                          |
+| Context size         | `8192`                           | How many tokens one request can use, its answer included                                     |
+| Reasoning            | `off`                            | Whether the model thinks before it answers, unless a request or the chat page says otherwise |
+| Parallel requests    | `1`                              | How many requests are answered at the same time                                              |
+| Threads              | automatic                        | How many processor threads to use                                                            |
+| Prompt cache         | `1024`                           | MB of memory for prompts already read, and up to twice that of disk                          |
+| Unload after         | never                            | Minutes without a request before the model's memory is freed                                 |
+| API key              | none                             | The key every request has to carry                                                           |
+| Extra arguments      | none                             | Anything else to pass to `llama-server`                                                      |
+| Log level            | `info`                           | `error`, `warning`, `info` or `debug`                                                        |
 
 A setting that cannot work stops the application, with the reason in the log.
 

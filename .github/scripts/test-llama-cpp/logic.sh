@@ -262,6 +262,9 @@ refuses 'room is kept for twice the prompt cache' "{model: \"owner/untagged\", $
 logged 'and lowering it is offered' 'lower prompt_cache_mb.* 0 needs 2048 MB less'
 starts 'which makes the room' '{model: "owner/untagged"}'
 rm "${work}/available"
+starts 'with room it is no second model either' '{model: "owner/PLAIN"}'
+is 'there is one copy' "$(find "${work}/data/models" -iname 'Plain-Q4_K_M.gguf' | wc -l)" 1
+is 'and one download' "$(requests plain/resolve)" 1
 start '{model: "owner/split:Q4_K_M"}'
 split="${work}/data/models/owner/split/Q4_K_M/Split-Q4_K_M"
 mv "${split}-00002-of-00003.gguf" "${split}-00002-of-00003.gguf.part"
@@ -285,15 +288,20 @@ fresh
 rm "${work}/available"
 start '{}'
 echo 5000000000 > "${work}/available"
-refuses 'a model too large even without the others is refused' '{model: "owner/is-huge", delete_unused_models: true}' 'would not be enough, so they are kept'
+refuses 'a model too large even without the others is refused' "{model: \"owner/is-huge\", delete_unused_models: true, ${cache}}" 'would not be enough, so they are kept'
 there 'the others are still there' "${plain}"
 not_logged 'and no option is offered that is on already' 'Turning on'
+not_logged 'nor the prompt cache, which would not be enough' 'prompt_cache_mb'
 refuses 'a download that fails with room for both' '{model: "owner/is-corrupt", delete_unused_models: true}' 'arrived broken twice'
 there 'leaves the other model too' "${plain}"
 # The margin and a little: room for a second model only without the first.
 echo 1073743000 > "${work}/available"
 refuses 'without room for both it is refused' '{model: "owner/untagged"}' 'Turning on delete_unused_models makes enough room'
 there 'and the other is kept' "${plain}"
+before="$(requests plain/resolve)"
+starts 'its repository in another case starts, with the others to be deleted' '{model: "Owner/PLAIN", delete_unused_models: true}'
+there 'and it is not one of the others' "${plain}"
+is 'nor downloaded again' "$(requests plain/resolve)" "${before}"
 starts 'unless the others are to be deleted' '{model: "owner/untagged", delete_unused_models: true}'
 gone 'and then they are' "${plain}"
 rm "${work}/available"

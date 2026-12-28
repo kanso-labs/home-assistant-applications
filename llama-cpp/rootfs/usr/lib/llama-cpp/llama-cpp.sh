@@ -173,6 +173,7 @@ use_huggingface() {
   if [[ "${model}" == *:* ]]; then
     tag="${model#*:}"
   fi
+  repository="$(known_as "${repository}")"
   local record="${models_dir}/${repository}/.${tag:-default}.files"
   mkdir -p "${models_dir}/${repository}"
 
@@ -186,6 +187,18 @@ use_huggingface() {
   model_path="${files[0]}"
   model_size="$(total_size "${files[@]}")"
   unused_models
+}
+
+# Hugging Face finds a repository by its name in any case, and the folder is named
+# after the option. Prints the name of the folder that is there already, so that
+# another spelling is not another model.
+known_as() {
+  local folder="${models_dir}/${1}" other=''
+  if [[ ! -d "${folder}" && -d "${models_dir}" ]]; then
+    other="$(find "${models_dir}" -mindepth 2 -maxdepth 2 -type d -ipath "${models_dir}/${1}" -print -quit)"
+  fi
+  folder="${other:-${folder}}"
+  echo "${folder#"${models_dir}/"}"
 }
 
 # Sets files to the ones a record names, and fails unless all are there.
@@ -413,7 +426,11 @@ has_room() {
   elif [[ ${reclaimable} -gt 0 ]]; then
     bashio::log.error "The models that are not in use take $(gb "${reclaimable}"). Deleting them would not be enough, so they are kept."
   fi
-  if [[ ${prompt_cache_mb} -gt 0 ]]; then
+  # Without a prompt cache, and without the other models if they are to go.
+  if [[ "${delete_unused_models}" == 'true' ]]; then
+    available=$((available + reclaimable))
+  fi
+  if [[ ${prompt_cache_mb} -gt 0 && ${available} -ge $((${1} + disk_margin)) ]]; then
     bashio::log.error "To keep this model, lower prompt_cache_mb. Each MB less needs 2 MB less of the disk, and 0 needs $((2 * prompt_cache_mb)) MB less."
   fi
   bashio::log.error "Otherwise free some space, or choose a smaller model."
