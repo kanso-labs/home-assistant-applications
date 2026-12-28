@@ -1,0 +1,83 @@
+configuration:
+  api_key:
+    description: >-
+      Uma chave que toda requisição precisa trazer. Defina uma antes de abrir a
+      porta. Deixe vazio para que qualquer coisa na rede interna do Home
+      Assistant possa perguntar. Não pode ter vírgula nem espaço, nem começar
+      com aspas duplas.
+    name: Chave de API
+  context_size:
+    description: >-
+      Quantos tokens uma requisição pode usar, contando a resposta. O Home
+      Assistant envia os dispositivos expostos junto com cada frase, então
+      muitos dispositivos pedem um contexto maior. Um contexto maior ocupa mais
+      memória.
+    name: Tamanho do contexto
+  delete_unused_models:
+    description: >-
+      Apaga os modelos baixados antes do atual. Desligado, eles continuam no
+      disco, e voltar para um deles não exige outro download.
+    name: Apagar modelos sem uso
+  extra_args:
+    description: >-
+      Argumentos passados ao llama-server como estão, depois dos que este
+      aplicativo define. Eles não são verificados nem têm suporte, e um errado
+      impede o llama-server de iniciar.
+    name: Argumentos extras
+  huggingface_token:
+    description: >-
+      Só para um modelo cuja página no Hugging Face pede para entrar na conta ou
+      aceitar os termos. Um token com acesso de leitura basta.
+    name: Token do Hugging Face
+  log_level:
+    description: >-
+      Quanto o llama-server escreve no log. Em debug, isso inclui o que é dito
+      ao modelo.
+    name: Nível de log
+  model:
+    description: >-
+      O repositório do Hugging Face de onde baixar o modelo, com a quantização
+      depois de dois-pontos, como unsloth/Qwen3.5-4B-GGUF:Q4_K_M. Ele é baixado
+      uma vez só, e precisa de mais ou menos tanta memória quanto o tamanho do
+      arquivo.
+    name: Modelo
+  model_file:
+    description: >-
+      O nome de um arquivo .gguf que você colocou na pasta deste aplicativo,
+      usado no lugar do modelo acima. Deixe vazio para baixar o modelo.
+    name: Arquivo do modelo
+  parallel_slots:
+    description: >-
+      Quantas requisições são respondidas ao mesmo tempo. As outras esperam a
+      vez. Cada uma ocupa a memória do próprio contexto e divide o processador.
+    name: Requisições em paralelo
+  prompt_cache_mb:
+    description: >-
+      Memória, em MB, para os prompts já lidos, para que a próxima requisição
+      que começa igual não precise lê-los de novo. Até o dobro disso é usado no
+      disco, para mantê-los depois de uma reinicialização. 0 desliga os dois.
+    name: Cache de prompts
+  reasoning:
+    description: >-
+      Se o modelo pensa antes de responder, a não ser que a requisição ou a
+      página de chat diga outra coisa. On melhora as respostas a perguntas
+      difíceis e deixa toda resposta bem mais lenta. Auto deixa a escolha com o
+      modelo.
+    name: Raciocínio
+  threads:
+    description: >-
+      Quantas threads do processador usar. Deixe vazio para o llama.cpp
+      escolher, o que dá uma para cada núcleo físico.
+    name: Threads
+  unload_after_minutes:
+    description: >-
+      Libera a memória do modelo depois desta quantidade de minutos sem
+      requisições. A próxima requisição espera o modelo carregar de novo. Deixe
+      vazio para mantê-lo carregado.
+    name: Descarregar depois de
+network:
+  8080/tcp: >-
+    Só para algo fora do Home Assistant. O Home Assistant e os aplicativos dele
+    acessam o llama-server em http://2dd33fbd-llama-cpp:8080 sem abrir porta
+    nenhuma. Defina uma chave de API antes de abrir a porta, já que quem
+    consegue acessá-la pode usar o modelo.

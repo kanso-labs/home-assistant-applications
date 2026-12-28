@@ -1,0 +1,29 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: llama.cpp
+# Finds or downloads the model, then runs llama-server
+# ==============================================================================
+# shellcheck source=/dev/null
+source /usr/lib/llama-cpp/llama-cpp.sh
+
+# llama-server saves its prompt cache when it stops, so it takes the place of
+# this script and gets the signal itself. Until then a stop has to end the
+# download, which carries on from the same byte on the next start.
+trap 'stop_download; exit 0' TERM
+
+read_options || exit 1
+resolve_model || exit 1
+report_memory
+build_arguments || exit 1
+
+bashio::log.info "Starting llama-server. The model is listed as ${model_id}."
+trap - TERM
+
+# llama-server never calls the Supervisor, so it is not given the token.
+unset SUPERVISOR_TOKEN HASSIO_TOKEN
+
+# Upstream's build looks for its libraries in the folder it is started from,
+# which its own image sets, and s6-overlay starts a service in the service's.
+cd /app || exit 1
+exec ./llama-server "${arguments[@]}"

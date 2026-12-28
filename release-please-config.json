@@ -215,6 +215,15 @@
         }
       ]
     },
+    "llama-cpp": {
+      "component": "llama-cpp",
+      "extra-files": [
+        {
+          "path": "config.yaml",
+          "type": "generic"
+        }
+      ]
+    },
     "muxarr": {
       "component": "muxarr",
       "extra-files": [

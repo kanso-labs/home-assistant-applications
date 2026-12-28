@@ -1,0 +1,52 @@
+name: Test llama.cpp
+
+# Build checks that the image builds, not that llama-server answers. This tests
+# what the application does before llama-server starts, against a stand-in for
+# Hugging Face, then boots the image with a model of 1.2 MB and asks it what
+# Home Assistant asks. It runs only when the application, the test or this
+# workflow changes.
+on:
+  pull_request:
+    paths:
+      - .github/scripts/test-llama-cpp.sh
+      - .github/scripts/test-llama-cpp/**
+      - .github/workflows/test-llama-cpp.yaml
+      - llama-cpp/**
+  push:
+    branches:
+      - main
+    paths:
+      - .github/scripts/test-llama-cpp.sh
+      - .github/scripts/test-llama-cpp/**
+      - .github/workflows/test-llama-cpp.yaml
+      - llama-cpp/**
+
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: test-llama-cpp-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  llama-server:
+    name: Test llama-server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the options and the download
+        run: ./.github/scripts/test-llama-cpp/logic.sh
+
+      # amd64, the runner's own architecture, since the test boots the image.
+      - name: Build the image
+        run: |
+          docker build --build-arg BUILD_ARCH=amd64 --build-arg BUILD_VERSION=test \
+            -t llama-cpp-test llama-cpp
+
+      - name: Test llama-server
+        run: ./.github/scripts/test-llama-cpp.sh llama-cpp-test
