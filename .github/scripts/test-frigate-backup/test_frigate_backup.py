@@ -19,6 +19,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import string
 import struct
@@ -3255,7 +3256,8 @@ class EmptySegments(BackupTest):
             subprocess.run(
                 [
                     'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=10',
-                    '-t', '10', '-c:v', 'libx264', '-g', '10', '-pix_fmt', 'yuv420p', path,
+                    '-t', '10', '-c:v', 'libx264', '-g', '10', '-pix_fmt', 'yuv420p',
+                    '-movflags', '+faststart', path,
                 ],
                 check=True,
             )
@@ -3350,10 +3352,149 @@ class EmptySegments(BackupTest):
         self.backup().run_cycle(at('2026-12-06T13:30:00'))
         errors = self.backup().run_cycle(at('2026-12-06T14:10:00'))
         self.assertEqual(len(errors), 1)
-        self.assertIn('ffmpeg could not join the segments', errors[0])
+        self.assertIn('1 segment(s) of front_door 2026-12-06T13 cannot be read', errors[0])
         self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
         self.assertFalse(os.path.exists(self.video(self.THIRTEEN) + fb.PARTIAL))
         self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 30)
+
+    def refused(self, message, kept):
+        """Runs the cycle that makes the video of 13:00, which has to refuse it
+        and leave every segment in the remote."""
+        errors = self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn(message, errors[0])
+        self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
+        self.assertFalse(os.path.exists(self.video(self.THIRTEEN) + fb.PARTIAL))
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), kept)
+
+    def local(self, name):
+        return os.path.join(self.recordings, '2026-12-06', '13', 'front_door', name)
+
+    def gut(self, path):
+        """Cuts a segment off after its header, which still tells its length."""
+        stat = os.stat(path)
+        with open(path, 'rb') as file:
+            start = file.read().index(b'mdat') + 4
+        os.truncate(path, start)
+        os.utime(path, (stat.st_mtime, stat.st_mtime))
+
+    def test_a_skipped_segment_is_refused_whatever_ffmpeg_says(self):
+        # One in 59, so every other check passes.
+        self.recorded(self.THIRTEEN, 60, empty=(10,))
+        self.gut(self.local('09.50.mp4'))
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        # A version of ffmpeg whose errors look like nothing known.
+        with unittest.mock.patch.object(fb.JoinedSegments, 'HARMLESS', re.compile('')):
+            self.refused('it lasts 580 s, against about 590 s', kept=59)
+
+    def test_a_segment_cut_short_is_refused(self):
+        self.recorded(self.THIRTEEN, 60, empty=(10,))
+        self.gut(self.local('09.50.mp4'))
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.refused('ffmpeg could not join the segments: it exited with code 0', kept=59)
+
+    def test_segments_emptied_after_they_were_copied_are_kept(self):
+        self.recorded(self.THIRTEEN, 60)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.recorded(self.THIRTEEN, 60, empty=(20, 21, 22, 23))
+        self.refused('4 segment(s) of front_door 2026-12-06T13 are no longer', kept=60)
+        # And for good once the hour is given up on.
+        self.backup().run_cycle(at('2026-12-07T14:10:00'))
+        self.assertEqual(self.state()['video_trouble'], {self.KEY: fb.GAVE_UP})
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 60)
+
+    def test_segments_deleted_after_they_were_copied_are_kept(self):
+        self.recorded(self.THIRTEEN, 60, empty=(10,))
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        for name in ('00.00.mp4', '00.10.mp4', '03.00.mp4', '04.00.mp4', '05.00.mp4'):
+            os.unlink(self.local(name))
+        self.refused('5 segment(s) of front_door 2026-12-06T13 are no longer', kept=59)
+
+    def test_a_segment_that_runs_into_the_hour_is_in_its_video(self):
+        # Frigate's clip of 12:00 ends at the hour, 4 s into this one.
+        self.recorded(at('2026-12-06T12:59:56'), 1)
+        self.recorded(at('2026-12-06T13:00:06'), 12, empty=(5,))
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 116, delta=1.5)
+        self.assertEqual(self.frigate.requests, [])
+
+    def test_a_segment_that_ends_with_the_hour_before_is_not(self):
+        self.recorded(at('2026-12-06T12:59:50'), 1)
+        self.recorded(self.THIRTEEN, 12, empty=(5,))
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 110, delta=0.5)
+
+    def test_what_ffmpeg_gets_wrong_is_an_error(self):
+        """Against the ffmpeg of the image, whose messages these are."""
+        folder = os.path.join(self.root, 'pieces')
+        os.mkdir(folder)
+        for codec, options in (
+            ('libx264', ['-bf', '3']),
+            # Each segment's first timestamp comes before the last of the one
+            # before it, which ffmpeg puts right.
+            ('libx265', ['-x265-params', 'log-level=none:bframes=3:keyint=20']),
+        ):
+            source = os.path.join(folder, codec + '-%d.mp4')
+            subprocess.run(
+                [
+                    'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=10',
+                    '-t', '12', '-c:v', codec, '-preset', 'ultrafast', '-g', '20', *options,
+                    '-pix_fmt', 'yuv420p', '-f', 'segment', '-segment_time', '4',
+                    '-segment_format', 'mp4', '-segment_format_options', 'movflags=+faststart',
+                    '-reset_timestamps', '1', source,
+                ],
+                check=True,
+            )
+            paths = [source % i for i in range(3)]
+
+            pieces = [fb.Piece.of(path) for path in paths]
+
+            def joined():
+                data = b''
+                with fb.JoinedSegments('ffmpeg', pieces) as clip:
+                    while chunk := clip.read(1 << 16):
+                        data += chunk
+                parser = fb.Mp4Duration()
+                parser.feed(data)
+                return parser.seconds()
+
+            with self.subTest(codec=codec, segments='whole'):
+                length, margin = fb.joined_seconds(pieces)
+                self.assertAlmostEqual(joined(), length, delta=0.4)
+                self.assertGreater(margin, 1)
+            with open(paths[1], 'rb') as file:
+                whole = file.read()
+            media = whole.index(b'mdat') + 4
+            for kind, body in (
+                ('empty', b''),
+                ('half', whole[: (media + len(whole)) // 2]),
+                ('header', whole[:media]),
+                ('random', os.urandom(2000)),
+                ('absent', None),
+            ):
+                if body is None:
+                    os.unlink(paths[1])
+                else:
+                    with open(paths[1], 'wb') as file:
+                        file.write(body)
+                with self.subTest(codec=codec, segments=kind):
+                    self.assertRaisesRegex(fb.BackupError, 'could not join', joined)
+
+    def test_the_length_of_a_joined_video(self):
+        path = os.path.join(self.root, 'piece.mp4')
+        with open(path, 'wb') as file:
+            file.write(self.real)
+        piece = fb.Piece.of(path)
+        self.assertAlmostEqual(piece.seconds, 10, delta=0.1)
+        self.assertIsNone(fb.Piece.of(os.path.join(self.root, 'absent.mp4')))
+        with open(path, 'wb') as file:
+            file.write(os.urandom(500))
+        self.assertIsNone(fb.Piece.of(path))
+        pieces = [piece._replace(inpoint=6), piece, piece._replace(seconds=2.0, video=1.9)]
+        length, margin = fb.joined_seconds(pieces)
+        self.assertAlmostEqual(length, 4 + 10 + 1.9, delta=0.2)
+        # Less than any of the three.
+        self.assertAlmostEqual(margin, 0.95)
 
     def test_without_ffmpeg_the_segments_are_kept(self):
         self.environ['FRIGATE_BACKUP_FFMPEG'] = os.path.join(self.root, 'missing')
