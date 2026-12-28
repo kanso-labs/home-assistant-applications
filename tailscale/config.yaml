@@ -131,4 +131,4 @@ startup: services
 # the 10 seconds Supervisor gives by default.
 timeout: 120
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/tailscale'
-version: '0.1.0' # x-release-please-version
+version: '0.2.0' # x-release-please-version
