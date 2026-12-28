@@ -5,8 +5,9 @@
 #
 #   .github/scripts/test-llama-cpp.sh <image>
 #
-# Everything runs on a private Docker network, with stand-ins for the
-# Supervisor and for Hugging Face. The model is a real one of 1.2 MB, too small
+# Everything runs on a Docker network with the addresses Home Assistant's own
+# has, since the application answers ingress for the Supervisor's address alone.
+# The Supervisor and Hugging Face are stand-ins. The model is a real one of 1.2 MB, too small
 # to say anything sensible, so this checks that llama-server answers and never
 # what. Hugging Face's stand-in cuts the first download off half way.
 #
@@ -101,19 +102,19 @@ options() {
 JSON
 }
 
-docker network create --subnet 172.31.253.0/24 "${prefix}-net" > /dev/null
-docker run -d --name "${prefix}-supervisor" --network "${prefix}-net" --ip 172.31.253.2 \
+docker network create --subnet 172.30.32.0/23 "${prefix}-net" > /dev/null
+docker run -d --name "${prefix}-supervisor" --network "${prefix}-net" --ip 172.30.32.2 \
   -v "${work}:/work:ro" "${toolbox}" python3 /work/bin/supervisor.py > /dev/null
-docker run -d --name "${prefix}-huggingface" --network "${prefix}-net" --ip 172.31.253.3 \
+docker run -d --name "${prefix}-huggingface" --network "${prefix}-net" --ip 172.30.32.3 \
   -v "${work}/bin:/work/bin:ro" -v "${work}/hub:/work/hub:ro" -v "${work}/requests:/work/requests" \
   "${toolbox}" python3 /work/bin/huggingface.py 80 /work/hub /work/requests > /dev/null
 
 # Supervisor creates a new container on every start, which keeps /data alone.
 start() {
   docker rm -f "${app}" > /dev/null 2>&1 || true
-  docker run -d --name "${app}" --network "${prefix}-net" --ip 172.31.253.10 \
-    --network-alias "${host}" --add-host supervisor:172.31.253.2 \
-    -e SUPERVISOR_TOKEN=test -e HF_ENDPOINT=http://172.31.253.3 \
+  docker run -d --name "${app}" --network "${prefix}-net" --ip 172.30.33.10 \
+    --network-alias "${host}" --add-host supervisor:172.30.32.2 \
+    -e SUPERVISOR_TOKEN=test -e HF_ENDPOINT=http://172.30.32.3 \
     -v "${work}/data:/data" -v "${work}/config:/config:ro" "${image}" > /dev/null
 }
 healthy() { [[ "$(docker inspect -f '{{.State.Health.Status}}' "${app}")" == 'healthy' ]]; }
@@ -128,6 +129,16 @@ request() {
 }
 api() { request -H "Authorization: Bearer ${key}" -H 'Content-Type: application/json' "$@"; }
 status() { request -o /dev/null -w '%{http_code}' "$@"; }
+
+# As ingress asks: from the Supervisor, without Accept-Encoding, and naming the
+# address the browser is on.
+ingress() {
+  docker exec -i "${prefix}-supervisor" curl -s --max-time 120 -H 'Host: homeassistant.local:8123' \
+    -H 'Origin: http://homeassistant.local:8123' -H 'Sec-Fetch-Site: same-origin' "$@"
+}
+
+# Whether the last answer is what a jq expression says it should be.
+answered() { jq -e "${1}" <<< "${answer}" > /dev/null; }
 
 # A system prompt long enough for the disk cache to keep.
 devices="$(for number in $(seq 60); do printf 'Lamp %s is off. ' "${number}"; done)"
@@ -159,20 +170,29 @@ base="http://${host}:8080"
 check '/v1/models lists the model by its file name' \
   test "$(api "${base}/v1/models" | jq -r '.data[].id')" = "${model}"
 answer="$(chat)"
-check 'a chat completion is answered' jq -e '.choices[0].message.role == "assistant"' <<< "${answer}" > /dev/null
-check 'its timings are there' jq -e '.timings.prompt_n > 256 and .timings.cache_n == 0' <<< "${answer}" > /dev/null
+check 'a chat completion is answered' answered '.choices[0].message.role == "assistant"'
+check 'its timings are there' answered '.timings.prompt_n > 256 and .timings.cache_n == 0'
 answer="$(chat)"
-check 'the same prompt again comes out of the cache' jq -e '.timings.cache_n > 256' <<< "${answer}" > /dev/null
+check 'the same prompt again comes out of the cache' answered '.timings.cache_n > 256'
 answer="$(chat "${tools}")"
-check 'a request with tools is accepted' jq -e '.choices | length == 1' <<< "${answer}" > /dev/null
+check 'a request with tools is accepted' answered '.choices | length == 1'
 answer="$(chat '{"stream": true}')"
 check 'an answer can be streamed' grep -q '^data: \[DONE\]' <<< "${answer}"
+
+echo 'Opening the chat page'
+answer="$(ingress "http://${host}:8099/")"
+check 'ingress gets the page, uncompressed' grep -q -i '<!doctype html>' <<< "${answer}"
+script="$(grep -o -m 1 '_app/immutable/entry/start[^"]*\.js' <<< "${answer}" | head -n 1 || true)"
+check 'and its scripts' test "$(ingress -o /dev/null -w '%{http_code}' "http://${host}:8099/${script:-missing}")" = 200
+answer="$(ingress -H "Authorization: Bearer ${key}" -H 'Content-Type: application/json' \
+  -d '{"messages": [{"role": "user", "content": "Hello"}], "max_tokens": 4}' "http://${host}:8099/v1/chat/completions")"
+check 'and can hold a conversation' answered '.choices | length == 1'
 
 echo 'Asking what nobody should'
 check 'a request without the key is refused' test "$(status "${base}/v1/models")" = 401
 check 'a page of another site is refused' \
   test "$(status -H "Authorization: Bearer ${key}" -H 'Origin: http://elsewhere.example' "${base}/v1/models")" = 403
-check 'the chat page is served' test "$(status "${base}/")" = 200
+check 'the ingress port answers only the Supervisor' test "$(status "http://${host}:8099/")" = 403
 check 'llama-server is not given the Supervisor token' \
   docker exec "${app}" bash -c "! tr '\0' '\n' < /proc/\$(pgrep -x llama-server)/environ | grep -q '^SUPERVISOR_TOKEN='"
 
@@ -180,13 +200,13 @@ echo 'Stopping, and starting again'
 docker stop -t 60 "${app}" > /dev/null
 keep_logs
 check 'a stop is not a failure' test "$(exit_code)" = 0
-check 'the prompt cache is saved' test -n "$(find "${work}/data/prompt-cache" -name '*.cache' -size +0)"
+check 'the prompt cache is saved' test -n "$(docker run --rm -v "${work}/data:/data:ro" "${toolbox}" find /data/prompt-cache -name '*.cache' -size +0)"
 before="$(wc -l < "${work}/requests")"
 start
 check 'it is healthy again' wait_for 120 healthy
 check 'Hugging Face is not asked again' test "$(wc -l < "${work}/requests")" = "${before}"
 answer="$(chat "${tools}")"
-check 'the first prompt comes out of the saved cache' jq -e '.timings.cache_n > 256' <<< "${answer}" > /dev/null
+check 'the first prompt comes out of the saved cache' answered '.timings.cache_n > 256'
 echo "    timings: $(jq -c '.timings | {cache_n, prompt_n}' <<< "${answer}")"
 docker stop -t 60 "${app}" > /dev/null
 keep_logs

@@ -15,10 +15,10 @@ description:
   downloads the GGUF model you choose from Hugging Face, or loads one you
   already have.
 image: 'ghcr.io/kanso-labs/home-assistant-application-llama-cpp'
-# llama-server's own chat page. Its paths are relative, so it works behind the
-# prefix ingress adds.
+# llama-server's own chat page. nginx answers ingress on a port of its own, see
+# nginx.conf.
 ingress: true
-ingress_port: 8080
+ingress_port: 8099
 # Answers arrive token by token, and Supervisor would hold them back until the
 # last one, unless they are streamed.
 ingress_stream: true

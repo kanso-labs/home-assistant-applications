@@ -223,10 +223,10 @@ of the prompt is changing. The same numbers are in the log at `info`.
 sign-in. It is there to try a model out: it does not see your devices, and its
 conversations are kept in your browser. It asks for the API key if one is set.
 
-The page needs the application to have finished loading the model, and shows an
-error while the model is still downloading. It answers only its own page, and
-not a page of another site, so a reverse proxy in front of Home Assistant has to
-pass on the original `Host` header.
+`llama-server` only sends the page compressed, which Home Assistant's ingress
+does not ask for, so nginx stands between the two, inside the application only.
+Until `llama-server` starts, it says so instead of showing an error. The API
+does not go through it.
 
 ## Ports
 
@@ -298,5 +298,7 @@ own, from [ggml-org/llama-brand](https://github.com/ggml-org/llama-brand),
 resized. They are licensed under CC BY-NC 4.0, with permission to use them to
 refer to llama.cpp. This application is not affiliated with or endorsed by
 ggml-org.
+
+This application adds [nginx](https://nginx.org/) for ingress.
 
 Models are not part of this application. Each has its own licence, on its page.
