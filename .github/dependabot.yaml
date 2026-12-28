@@ -34,6 +34,7 @@ updates:
       - /immich-machine-learning
       - /immich-power-tools
       - /lingarr
+      - /llama-cpp
       - /muxarr
       - /n8n
       - /nat-gateway

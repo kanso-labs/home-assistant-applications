@@ -1,0 +1,79 @@
+configuration:
+  api_key:
+    description: >-
+      A key every request has to carry. Set one before opening the port. Leave
+      it empty to let anything on Home Assistant's internal network ask. It
+      cannot have a comma or a space.
+    name: API key
+  context_size:
+    description: >-
+      How many tokens one request can use, its answer included. Home Assistant
+      sends the devices it exposes with every sentence, so many devices need a
+      larger one. A larger one takes more memory.
+    name: Context size
+  delete_unused_models:
+    description: >-
+      Deletes the models downloaded before the current one. Off, they stay on
+      the disk, and changing back to one needs no download.
+    name: Delete unused models
+  extra_args:
+    description: >-
+      Arguments passed to llama-server as they are, after the ones this
+      application sets. They are not checked and not supported, and a wrong one
+      keeps llama-server from starting.
+    name: Extra arguments
+  huggingface_token:
+    description: >-
+      Only for a model whose page on Hugging Face asks you to sign in or accept
+      its terms. A token with read access is enough.
+    name: Hugging Face token
+  log_level:
+    description: >-
+      How much llama-server writes to the log. At debug, that includes what is
+      said to the model.
+    name: Log level
+  model:
+    description: >-
+      The Hugging Face repository to download the model from, with the
+      quantization after a colon, such as unsloth/Qwen3.5-4B-GGUF:Q4_K_M. It is
+      downloaded once, and needs about as much memory as its file is large.
+    name: Model
+  model_file:
+    description: >-
+      The name of a .gguf file you placed in this application's folder, used
+      instead of the model above. Leave it empty to download the model.
+    name: Model file
+  parallel_slots:
+    description: >-
+      How many requests are answered at the same time. Others wait their turn.
+      Each one takes the memory of its own context and shares the processor.
+    name: Parallel requests
+  prompt_cache_mb:
+    description: >-
+      Memory, in MB, for prompts already read, so that the next request that
+      starts the same way skips them. As much again is used on the disk, to keep
+      them over a restart. 0 turns both off.
+    name: Prompt cache
+  reasoning:
+    description: >-
+      Whether the model thinks before it answers. On gives better answers to
+      hard questions and makes every answer much slower. Auto leaves it to the
+      model.
+    name: Reasoning
+  threads:
+    description: >-
+      How many processor threads to use. Leave it empty to let llama.cpp choose,
+      which is one for each physical core.
+    name: Threads
+  unload_after_minutes:
+    description: >-
+      Frees the model's memory after this many minutes without a request. The
+      next request waits for the model to load again. Leave it empty to keep it
+      loaded.
+    name: Unload after
+network:
+  8080/tcp: >-
+    Only for something outside Home Assistant. Home Assistant and its
+    applications reach llama-server at http://2dd33fbd-llama-cpp:8080 with no
+    port opened. Set an API key before opening it, since anyone who can reach it
+    can use the model.

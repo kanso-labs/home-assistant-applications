@@ -1,0 +1,552 @@
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: llama.cpp
+# Reads the options, finds the model and builds llama-server's command line
+# ==============================================================================
+# Every function returns 1 after logging what is wrong, and the run script then
+# exits, which stops the application. Nothing here logs an option's value when
+# it could be a secret: the API key, the Hugging Face token or an extra
+# argument.
+
+# The test overrides these, to run without the image.
+readonly models_dir="${LLAMA_CPP_MODELS_DIR:-/data/models}"
+readonly prompt_cache_dir="${LLAMA_CPP_PROMPT_CACHE_DIR:-/data/prompt-cache}"
+readonly config_dir="${LLAMA_CPP_CONFIG_DIR:-/config}"
+readonly retry_delay_first="${LLAMA_CPP_RETRY_DELAY:-10}"
+readonly progress_interval="${LLAMA_CPP_PROGRESS_INTERVAL:-30}"
+# The variable Hugging Face's own tools read for a mirror.
+readonly endpoint="${HF_ENDPOINT:-https://huggingface.co}"
+
+readonly retry_delay_longest=300
+# Left free on the disk after a download. Home Assistant keeps its own database
+# on the same one.
+readonly disk_margin=$((1024 * 1024 * 1024))
+
+download_pid=''
+timer_pid=''
+
+gb() {
+  numfmt --to=si --format='%.1f' "${1}" | sed -E 's/([A-Za-z]?)$/ \1B/'
+}
+
+option() {
+  if bashio::config.has_value "${1}"; then
+    bashio::config "${1}"
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Options
+# ------------------------------------------------------------------------------
+read_options() {
+  model="$(option model)"
+  model_file="$(option model_file)"
+  huggingface_token="$(option huggingface_token)"
+  delete_unused_models="$(option delete_unused_models)"
+  context_size="$(option context_size)"
+  reasoning="$(option reasoning)"
+  parallel_slots="$(option parallel_slots)"
+  threads="$(option threads)"
+  prompt_cache_mb="$(option prompt_cache_mb)"
+  unload_after_minutes="$(option unload_after_minutes)"
+  api_key="$(option api_key)"
+  extra_args="$(option extra_args)"
+  log_level="$(option log_level)"
+
+  # The Configuration tab refuses most of this already. It says which option is
+  # wrong rather than why, and does not look at a file name or a key.
+  if [[ -n "${model_file}" ]]; then
+    if [[ "${model_file}" == /* || "/${model_file}/" == */../* || "${model_file}" != *.gguf ]]; then
+      bashio::log.error "model_file has to be the name of a .gguf file inside this application's folder, such as my-model.gguf."
+      return 1
+    fi
+  elif [[ ! "${model}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$ ]]; then
+    bashio::log.error "model has to be a Hugging Face repository, with the quantization after a colon, such as unsloth/Qwen3.5-4B-GGUF:Q4_K_M."
+    return 1
+  fi
+
+  # llama-server takes a comma as the end of one key and the start of the next.
+  if [[ -n "${api_key}" && ! "${api_key}" =~ ^[^,[:space:][:cntrl:]]+$ ]]; then
+    bashio::log.error "api_key cannot contain a comma or a space."
+    return 1
+  fi
+  if [[ -n "${huggingface_token}" && ! "${huggingface_token}" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    bashio::log.error "huggingface_token is not a Hugging Face token. One starts with hf_ and has only letters and digits after it."
+    return 1
+  fi
+
+  extra_arguments=()
+  if [[ -n "${extra_args}" ]]; then
+    # xargs reads quotes and backslashes as a shell does, and expands nothing.
+    local words
+    if ! words="$(xargs -n 1 printf '%s\n' <<< "${extra_args}" 2> /dev/null)"; then
+      bashio::log.error "extra_args has a quote that is never closed."
+      return 1
+    fi
+    if [[ -n "${words}" ]]; then
+      mapfile -t extra_arguments <<< "${words}"
+    fi
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# The model
+# ------------------------------------------------------------------------------
+# Sets model_path, model_id and model_size.
+resolve_model() {
+  if [[ -n "${model_file}" ]]; then
+    use_own_file || return 1
+  else
+    use_huggingface || return 1
+  fi
+
+  # The name clients see and Home Assistant stores: the file's, without what a
+  # split model adds to it. llama-server reads a comma as a second name.
+  model_id="$(basename "${model_path}" .gguf)"
+  if [[ "${model_id}" =~ ^(.+)-[0-9]{5}-of-[0-9]{5}$ ]]; then
+    model_id="${BASH_REMATCH[1]}"
+  fi
+  model_id="${model_id//,/-}"
+}
+
+is_gguf() {
+  [[ "$(head -c 4 "${1}" 2> /dev/null | tr -d '\0')" == 'GGUF' ]]
+}
+
+use_own_file() {
+  model_path="${config_dir}/${model_file}"
+  if [[ ! -f "${model_path}" ]]; then
+    bashio::log.error "There is no ${model_file} in this application's folder. The Documentation tab says where that folder is."
+    return 1
+  fi
+  if ! is_gguf "${model_path}"; then
+    bashio::log.error "${model_file} is not a GGUF model. If it was still being copied, start the application again when it has finished."
+    return 1
+  fi
+
+  # A split model is loaded by its first part, which finds the others.
+  local parts=("${model_path}")
+  if [[ "${model_path}" =~ ^(.+)-[0-9]{5}-of-([0-9]{5})\.gguf$ ]]; then
+    local base="${BASH_REMATCH[1]}" count="${BASH_REMATCH[2]}" part
+    parts=()
+    for ((part = 1; part <= 10#${count}; part++)); do
+      parts+=("$(printf '%s-%05d-of-%s.gguf' "${base}" "${part}" "${count}")")
+      if [[ ! -f "${parts[-1]}" ]]; then
+        bashio::log.error "$(basename "${parts[-1]}") is missing from this application's folder. A split model needs all ${count} of its parts."
+        return 1
+      fi
+    done
+    model_path="${parts[0]}"
+  fi
+  model_size="$(total_size "${parts[@]}")"
+  bashio::log.info "Using ${model_file}, $(gb "${model_size}"), from this application's folder."
+}
+
+total_size() {
+  stat --dereference --format=%s "$@" | awk '{ total += $1 } END { printf "%d", total }'
+}
+
+# A finished download leaves a record naming its files, so that later starts use
+# them without asking Hugging Face, whether or not there is a connection, and
+# whatever the repository has replaced them with since.
+use_huggingface() {
+  local repository="${model%%:*}" tag=''
+  if [[ "${model}" == *:* ]]; then
+    tag="${model#*:}"
+  fi
+  local record="${models_dir}/${repository}/.${tag:-default}.files"
+  mkdir -p "${models_dir}/${repository}"
+
+  if ! recorded_files "${record}"; then
+    download_model "${repository}" "${tag}" "${record}" || return 1
+    recorded_files "${record}" || return 1
+  else
+    bashio::log.info "Using ${model}, downloaded before."
+  fi
+
+  model_path="${files[0]}"
+  model_size="$(total_size "${files[@]}")"
+  unused_models
+}
+
+# Sets files to the ones a record names, and fails unless all are there.
+recorded_files() {
+  files=()
+  [[ -s "${1}" ]] || return 1
+  local name
+  while IFS= read -r name; do
+    files+=("${models_dir}/${name}")
+    [[ -f "${files[-1]}" ]] || return 1
+  done < "${1}"
+}
+
+# Asks Hugging Face for a URL. The token goes in through standard input rather
+# than the command line, where any process could read it, and curl does not
+# carry it over to the host a download is redirected to. It replaces the shell
+# it runs in, so that a stop reaches curl itself.
+huggingface() {
+  exec curl --location --silent --connect-timeout 30 --speed-limit 1 --speed-time 60 \
+    --write-out '%{http_code}' --header @- "$@" \
+    <<< "${huggingface_token:+Authorization: Bearer ${huggingface_token}}"
+}
+
+# Which files a model is, the same choice llama.cpp's own -hf makes: the first
+# whose name carries the quantization, and for a repository alone Q4_K_M, then
+# Q4_K, then Q8_0, then the first model there is. A split model is all of its
+# parts. Prints path, size and SHA-256, separated by tabs.
+readonly choose_files='
+  def name: split("/") | last;
+  def part: capture("^(?<base>.*)-(?<index>[0-9]{5})-of-(?<count>[0-9]{5})\\.gguf$");
+  [.[] | select(.type == "file" and (.path | endswith(".gguf")))
+    | select(.path | name | test("imatrix|mmproj|mtp-|dflash-|eagle3-|dspark-") | not)] as $models
+  | [$models[] | select((.path | [part] | first.index // "00001") == "00001")] as $first
+  | (if $tag == "" then ["Q4_K_M", "Q4_K", "Q8_0"] else [$tag] end) as $tags
+  | [$tags[] as $t
+      | ("(^|[-./])" + ($t | gsub("\\."; "\\.")) + "[.-]") as $pattern
+      | $first[] | select(.path | test($pattern; "i"))] as $tagged
+  | ($tagged[0] // (if $tag == "" then $first[0] else null end)) as $chosen
+  | if $chosen == null then empty
+    else ($chosen.path | [part] | first) as $split
+    | if $split == null then $chosen
+      else $models[] | select((.path | [part] | first) as $p
+        | $p != null and $p.base == $split.base and $p.count == $split.count)
+      end
+    end
+  | [.path, .size, .lfs.oid // ""] | @tsv'
+
+download_model() {
+  local repository="${1}" tag="${2}" record="${3}"
+  local listing status delay="${retry_delay_first}"
+
+  bashio::log.info "Looking up ${model} on Hugging Face."
+  listing="$(mktemp)"
+  while :; do
+    status="$(huggingface --output "${listing}" "${endpoint}/api/models/${repository}/tree/main?recursive=true")" || true
+    case "${status}" in
+      200) break ;;
+      401 | 403 | 404)
+        refused "${repository}"
+        rm -f "${listing}"
+        return 1
+        ;;
+    esac
+    wait_to_retry "Hugging Face could not be reached ($(describe "${status}"))." "${delay}"
+    delay="$(next_delay "${delay}")"
+  done
+
+  # llama.cpp reads such a repository as settings naming other models.
+  if jq --exit-status 'any(.[]; .path == "preset.ini")' "${listing}" > /dev/null; then
+    bashio::log.error "${repository} holds a llama.cpp preset rather than a model. Choose the repository of the model itself."
+    rm -f "${listing}"
+    return 1
+  fi
+
+  local chosen
+  chosen="$(jq --raw-output --arg tag "${tag}" "${choose_files}" "${listing}")"
+  if [[ -z "${chosen}" ]]; then
+    bashio::log.error "${repository} has no GGUF model${tag:+ named ${tag}}. The .gguf files it has are:"
+    jq --raw-output '[.[].path | select(endswith(".gguf"))] | if . == [] then ["none"] else .[:40] end | .[]' "${listing}" \
+      | while IFS= read -r name; do bashio::log.error "  ${name}"; done
+    rm -f "${listing}"
+    return 1
+  fi
+  rm -f "${listing}"
+
+  local -a paths=() sizes=() hashes=()
+  local path size hash
+  while IFS=$'\t' read -r path size hash; do
+    # The name decides where the file is written.
+    if [[ "${path}" == /* || "/${path}/" == */../* ]]; then
+      bashio::log.error "${repository} names a file outside its own folder. It is not downloaded."
+      return 1
+    fi
+    paths+=("${path}")
+    sizes+=("${size}")
+    hashes+=("${hash}")
+  done <<< "${chosen}"
+
+  # What this download keeps, if the others have to go to make room for it.
+  files=()
+  local index total=0 present=0 target
+  for index in "${!paths[@]}"; do
+    total=$((total + sizes[index]))
+    target="${models_dir}/${repository}/${paths[index]}"
+    files+=("${target}" "${target}.part")
+    if [[ -f "${target}" ]]; then
+      present=$((present + $(total_size "${target}")))
+    elif [[ -f "${target}.part" ]]; then
+      present=$((present + $(total_size "${target}.part")))
+    fi
+  done
+
+  bashio::log.info "${model} is ${paths[0]}, $(gb "${total}") to download, and needs about that much memory while it runs."
+  if [[ ${present} -gt 0 ]]; then
+    bashio::log.info "$(gb "${present}") of it is already here."
+  fi
+  has_room $((total - present)) || return 1
+
+  for index in "${!paths[@]}"; do
+    download_file "${repository}" "${paths[index]}" "${sizes[index]}" "${hashes[index]}" || return 1
+  done
+
+  printf "${repository}/%s\n" "${paths[@]}" > "${record}.new"
+  mv "${record}.new" "${record}"
+  bashio::log.info "Downloaded ${model}. It is kept in /data/models, and later starts use it without downloading it again."
+}
+
+describe() {
+  if [[ "${1:-000}" == '000' ]]; then
+    echo 'no answer'
+  else
+    echo "HTTP ${1}"
+  fi
+}
+
+refused() {
+  if [[ -n "${huggingface_token}" ]]; then
+    bashio::log.error "Hugging Face refused ${1}. Check its name, that the token is valid, and that the token's account has accepted the model's terms on its page."
+  else
+    bashio::log.error "Hugging Face refused ${1}. Either there is no such repository, or it needs an account: accept its terms on its page, then set huggingface_token."
+  fi
+}
+
+next_delay() {
+  local next=$((${1} * 2))
+  echo $((next > retry_delay_longest ? retry_delay_longest : next))
+}
+
+# Waits in the background, since bash only acts on a stop between commands.
+wait_to_retry() {
+  bashio::log.warning "${1} Trying again in ${2} seconds."
+  sleep "${2}" &
+  timer_pid=$!
+  wait "${timer_pid}" || true
+  timer_pid=''
+}
+
+available_bytes() {
+  df --block-size=1 --output=avail "${models_dir}" | tail -n 1 | tr -d ' '
+}
+
+# The prompt cache has to fit on the disk as well.
+has_room() {
+  local needed=$((${1} + prompt_cache_mb * 1024 * 1024 + disk_margin)) available
+  available="$(available_bytes)"
+  if [[ ${available} -lt ${needed} && "${delete_unused_models}" == 'true' ]]; then
+    bashio::log.info "The disk is short of space, so the other models are deleted before the download rather than after it."
+    unused_models
+    available="$(available_bytes)"
+  fi
+  if [[ ${available} -lt ${needed} ]]; then
+    bashio::log.error "The disk has $(gb "${available}") free and this needs $(gb "${needed}"): $(gb "${1}") to download, ${prompt_cache_mb} MB for the prompt cache, and $(gb "${disk_margin}") left over for Home Assistant."
+    bashio::log.error "Free some space, choose a smaller model, or turn on delete_unused_models if an earlier model is still here."
+    return 1
+  fi
+}
+
+stop_download() {
+  local pid
+  for pid in "${download_pid}" "${timer_pid}"; do
+    if [[ -n "${pid}" ]]; then
+      kill "${pid}" 2> /dev/null || true
+    fi
+  done
+  if [[ -n "${download_pid}" ]]; then
+    bashio::log.info "Stopping. The download carries on from here on the next start."
+  fi
+}
+
+# Downloads one file beside its final name, and moves it there once its size and
+# hash are the ones Hugging Face lists, so a file under its own name is whole.
+download_file() {
+  local repository="${1}" path="${2}" size="${3}" hash="${4}"
+  local target="${models_dir}/${repository}/${path}"
+  local part="${target}.part" answer="${target}.status"
+  local delay="${retry_delay_first}" broken=0 before now status finished code
+
+  if [[ -f "${target}" ]]; then
+    return 0
+  fi
+  mkdir -p "$(dirname "${target}")"
+
+  while :; do
+    before=0
+    if [[ -f "${part}" ]]; then
+      before="$(total_size "${part}")"
+    fi
+
+    if [[ ${before} -lt ${size} ]]; then
+      huggingface --fail --continue-at - --output "${part}" \
+        "${endpoint}/${repository}/resolve/main/${path}" > "${answer}" &
+      download_pid=$!
+      status=0
+      while :; do
+        sleep "${progress_interval}" &
+        timer_pid=$!
+        finished=''
+        status=0
+        wait -n -p finished "${download_pid}" "${timer_pid}" || status=$?
+        if [[ "${finished:-}" != "${timer_pid}" ]]; then
+          break
+        fi
+        now=0
+        if [[ -f "${part}" ]]; then now="$(total_size "${part}")"; fi
+        bashio::log.info "Downloading ${path##*/}: $(gb "${now}") of $(gb "${size}"), $((now * 100 / size))%."
+      done
+      kill "${timer_pid}" 2> /dev/null || true
+      wait "${timer_pid}" 2> /dev/null || true
+      download_pid=''
+      timer_pid=''
+      code="$(cat "${answer}")"
+      rm -f "${answer}"
+
+      now=0
+      if [[ -f "${part}" ]]; then now="$(total_size "${part}")"; fi
+      if [[ ${status} -ne 0 || ${now} -lt ${size} ]]; then
+        case "${code}" in
+          401 | 403 | 404)
+            refused "${repository}"
+            return 1
+            ;;
+        esac
+        if [[ ${status} -eq 23 ]]; then
+          bashio::log.error "The model could not be written to the disk. Check that it is not full."
+          return 1
+        fi
+        # 33: the server cannot carry on from the middle. 416: what is here is
+        # not the start of the file any more.
+        if [[ ${status} -eq 33 || "${code}" == '416' ]]; then
+          rm -f "${part}"
+        fi
+        # Any progress means the connection is worth trying again soon.
+        if [[ ${now} -gt ${before} ]]; then
+          delay="${retry_delay_first}"
+        fi
+        wait_to_retry "The download stopped at $(gb "${now}") of $(gb "${size}") (curl error ${status}, $(describe "${code}"))." "${delay}"
+        delay="$(next_delay "${delay}")"
+        continue
+      fi
+    fi
+
+    if [[ "$(total_size "${part}")" -eq "${size}" ]] && has_hash "${part}" "${hash}"; then
+      mv "${part}" "${target}"
+      return 0
+    fi
+
+    rm -f "${part}"
+    broken=$((broken + 1))
+    if [[ ${broken} -ge 2 ]]; then
+      bashio::log.error "${path##*/} arrived twice with contents that do not match what Hugging Face lists. Start the application again to try once more."
+      return 1
+    fi
+    bashio::log.warning "${path##*/} does not match what Hugging Face lists, so it is downloaded again."
+  done
+}
+
+has_hash() {
+  if [[ -z "${2}" ]]; then
+    return 0
+  fi
+  bashio::log.info "Checking the download."
+  [[ "$(sha256sum "${1}" | cut -d ' ' -f 1)" == "${2}" ]]
+}
+
+# Deletes every model but the one files names, or says how much space they take.
+unused_models() {
+  local -a unused=()
+  local file keep
+  while IFS= read -r -d '' file; do
+    for keep in "${files[@]}"; do
+      if [[ "${file}" == "${keep}" ]]; then continue 2; fi
+    done
+    unused+=("${file}")
+  done < <(find "${models_dir}" -type f \( -name '*.gguf' -o -name '*.part' \) -print0)
+
+  if [[ ${#unused[@]} -eq 0 ]]; then
+    return 0
+  fi
+  local size
+  size="$(gb "$(total_size "${unused[@]}")")"
+  if [[ "${delete_unused_models}" == 'true' ]]; then
+    rm -f "${unused[@]}"
+    bashio::log.info "Deleted ${size} of models that are not in use."
+  else
+    bashio::log.info "Models that are not in use take ${size}. Turn on delete_unused_models to delete them."
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Memory
+# ------------------------------------------------------------------------------
+# Says what the model needs beside what there is, and never stops the start: a
+# model larger than memory still runs, read from the disk over and over.
+report_memory() {
+  local available
+  available="$(awk '/^MemAvailable:/ { printf "%d", $2 * 1024 }' "${LLAMA_CPP_MEMINFO:-/proc/meminfo}")"
+  bashio::log.info "Model: $(gb "${model_size}"). Context: ${context_size} tokens for each of ${parallel_slots} at a time. Memory available: $(gb "${available}")."
+  if [[ ${model_size} -gt ${available} ]]; then
+    bashio::log.warning "This model does not fit in the memory available. It will be very slow, and can slow down or stop everything else on this machine. Choose a smaller model."
+  elif [[ $((model_size + prompt_cache_mb * 1024 * 1024 + disk_margin)) -gt ${available} ]]; then
+    bashio::log.warning "This model leaves little memory for its context, its prompt cache and the rest of this machine. If anything becomes slow, lower prompt_cache_mb or context_size, or choose a smaller model."
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# llama-server
+# ------------------------------------------------------------------------------
+build_arguments() {
+  local -A levels=([error]=1 [warning]=2 [info]=3 [debug]=5)
+
+  arguments=(
+    --model "${model_path}"
+    --alias "${model_id}"
+    --host 0.0.0.0
+    --port 8080
+    # llama-server divides its context between the slots. The option is what
+    # one request gets.
+    --ctx-size $((context_size * parallel_slots))
+    --parallel "${parallel_slots}"
+    --reasoning "${reasoning}"
+    --log-verbosity "${levels[${log_level}]:-3}"
+    # The web pages of other sites get no answer, only llama-server's own chat
+    # page. Its default lets any page a browser on the network opens use it.
+    --cors-origins localhost
+    --cache-ram "${prompt_cache_mb}"
+  )
+  if [[ -n "${threads}" ]]; then
+    arguments+=(--threads "${threads}")
+  fi
+  if [[ -n "${unload_after_minutes}" ]]; then
+    arguments+=(--sleep-idle-seconds $((unload_after_minutes * 60)))
+  fi
+
+  # What the prompt cache holds in memory is written here on the way out, and
+  # read back by the first request that starts the same way.
+  if [[ ${prompt_cache_mb} -gt 0 ]]; then
+    mkdir -p "${prompt_cache_dir}"
+    chmod 700 "${prompt_cache_dir}"
+    arguments+=(
+      --cache-disk "${prompt_cache_dir}"
+      --cache-disk-max-size "${prompt_cache_mb}"
+      # The default, 1024, suits a GPU. A processor takes long enough over 256
+      # tokens for reading them back to be worth it.
+      --cache-disk-min-tokens 256
+    )
+  else
+    rm -r -f "${prompt_cache_dir}"
+  fi
+
+  if [[ ${#extra_arguments[@]} -gt 0 ]]; then
+    arguments+=("${extra_arguments[@]}")
+    bashio::log.warning "Passing ${#extra_arguments[@]} words of extra_args to llama-server. This application does not check them."
+  fi
+
+  # llama-server logs the end of a key it is given on its own, and only the
+  # number of them when there are more. The same key twice is one key.
+  if [[ -n "${api_key}" ]]; then
+    export LLAMA_API_KEY="${api_key},${api_key}"
+  else
+    unset LLAMA_API_KEY
+    bashio::log.info "No api_key is set, so anything that can reach llama-server can use it."
+  fi
+}

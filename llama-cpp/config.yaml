@@ -1,0 +1,67 @@
+arch:
+  - aarch64
+  - amd64
+# Models are gigabytes and a public download, so they are left out wherever they
+# are: the ones downloaded into /data/models, and any .gguf placed in the
+# application's own folder. The saved prompt cache is only worth anything to the
+# model that wrote it, and holds the text of recent prompts besides.
+backup_exclude:
+  - '*.gguf'
+  - models
+  - prompt-cache
+description:
+  Runs a language model on your own processor, for Home Assistant's voice
+  assistants and anything else that speaks the OpenAI API. llama-server
+  downloads the GGUF model you choose from Hugging Face, or loads one you
+  already have.
+image: 'ghcr.io/kanso-labs/home-assistant-application-llama-cpp'
+# llama-server's own chat page. Its paths are relative, so it works behind the
+# prefix ingress adds.
+ingress: true
+ingress_port: 8080
+# Answers arrive token by token, and Supervisor would hold them back until the
+# last one, unless they are streamed.
+ingress_stream: true
+init: false
+map:
+  # Where a model of your own goes. It is only ever read.
+  - read_only: true
+    type: app_config
+name: llama.cpp
+options:
+  context_size: 8192
+  delete_unused_models: false
+  log_level: info
+  model: 'unsloth/Qwen3.5-4B-GGUF:Q4_K_M'
+  parallel_slots: 1
+  prompt_cache_mb: 1024
+  reasoning: 'off'
+panel_icon: 'mdi:chat-processing-outline'
+# Closed until someone opens it. Home Assistant and the other applications reach
+# llama-server at 2dd33fbd-llama-cpp:8080 either way, and it asks for no key
+# unless api_key is set.
+ports:
+  8080/tcp: null
+# The options are in the order the Configuration tab shows them, which is why
+# they are not alphabetical: which model, how it answers, how hard the machine
+# works, who may ask, and what is left for when something goes wrong.
+schema:
+  model: match(^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$)
+  model_file: str?
+  huggingface_token: password?
+  delete_unused_models: bool
+  context_size: int(512,)
+  reasoning: list(off|on|auto)
+  parallel_slots: int(1,16)
+  threads: int(1,)?
+  prompt_cache_mb: int(0,)
+  unload_after_minutes: int(1,)?
+  api_key: password?
+  extra_args: str?
+  log_level: list(error|warning|info|debug)
+slug: llama-cpp
+# Stopping writes the prompt cache to disk, up to prompt_cache_mb of it, which
+# takes a slow disk longer than Supervisor's 10 seconds.
+timeout: 120
+url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/llama-cpp'
+version: '0.1.0' # x-release-please-version

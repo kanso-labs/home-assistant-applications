@@ -56,6 +56,11 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)_base-(?<compatibility>.+)$"
     },
     {
+      "description": "llama.cpp numbers its builds and tags each image server-b13741, which docker versioning cannot read. Reading the number as the patch makes every build a patch of ours, since the number says nothing else about it. The variants, such as server-cuda-b13741, and the floating server tag do not match and are never offered.",
+      "matchPackageNames": ["ghcr.io/ggml-org/llama.cpp"],
+      "versioning": "regex:^server-b(?<patch>\\d+)$"
+    },
+    {
       "description": "Radarr, Sonarr, Prowlarr and s6-overlay publish four-part versions such as 2.6.5.5623, which are not valid semver. semver-coerced, the default versioning, therefore judges every one of them unstable, the pin included, and from an unstable pin it offers only releases sharing its major, minor and patch. None of those coerces to anything greater, so no update was ever offered and nothing was logged. Matching the pin's shape rather than a list of names catches the next application that versions this way, and GitHub's prerelease flag still keeps the develop builds out.",
       "matchCurrentValue": "/^\\d+\\.\\d+\\.\\d+\\.\\d+$/",
       "matchDatasources": ["github-releases"],
@@ -150,6 +155,7 @@
         "ghcr.io/dictionarry-hub/profilarr",
         "ghcr.io/doezer/questarr",
         "ghcr.io/flaresolverr/flaresolverr",
+        "ghcr.io/ggml-org/llama.cpp",
         "ghcr.io/goauthentik/server",
         "ghcr.io/grimmory-tools/grimmory",
         "ghcr.io/haveagitgat/tdarr",
@@ -198,6 +204,14 @@
       "description": "Authentik numbers its releases by date, so Renovate reads a feature release such as 2026.8 to 2026.11 as a minor, although upstream treats each one as a major and opens its notes with breaking changes. Its bumps also arrive without those notes. So a feature release waits for a person, as a major does. It follows the preset's automerge rule, as every rule in this file does, so it wins. Patches still automerge while no feature release is waiting, since Renovate folds them into the minor while one is. Merge each one before the next ships: Authentik will not migrate a database more than one feature release old, and a waiting pull request moves to the newest release when another lands, which would skip one.",
       "matchDepNames": ["ghcr.io/goauthentik/server"],
       "matchUpdateTypes": ["minor"]
+    },
+    {
+      "automerge": false,
+      "description": "llama.cpp publishes an image about once a day, and a new one costs everyone a download of some 300 MB and an unloaded model, so it is offered in the first days of each month, and its pull request stays as it is until the next. It waits for a person, because the build number cannot say that an option was renamed or that the experimental disk cache changed, and Test llama.cpp, which boots it, is what to read before merging. Upstream writes notes for each build, so the notes of a month would be hundreds of lists of commits.",
+      "fetchChangeLogs": "off",
+      "matchPackageNames": ["ghcr.io/ggml-org/llama.cpp"],
+      "schedule": ["* * 1-3 * *"],
+      "updateNotScheduled": false
     },
     {
       "description": "Immich expects its server and its machine learning to be the same version, so a new release moves both applications in one pull request. That pull request releases both, the one intended exception to one application per pull request.",

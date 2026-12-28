@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Tests what the llama.cpp application does before llama-server starts, with no
+# image and no Home Assistant: the options it refuses, the command line it
+# builds, the file it picks out of a repository, and a download that is cut
+# off, refused, corrupted, stopped or too large. Hugging Face is a stand-in on
+# this machine, and the "models" are a few kilobytes.
+#
+#   .github/scripts/test-llama-cpp/logic.sh
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+library="${here}/../../../llama-cpp/rootfs/usr/lib/llama-cpp/llama-cpp.sh"
+work="$(mktemp -d)"
+readonly here library work
+readonly port="${LLAMA_CPP_TEST_PORT:-18455}"
+readonly token='hf_TESTTOKEN0123456789012345678901234567'
+readonly key='sk-TESTKEY-0123456789'
+
+failures=0
+pass() { echo "  ✓ $*"; }
+fail() {
+  echo "  ✗ $*"
+  sed 's/^/      /' "${work}/log" 2> /dev/null || true
+  failures=$((failures + 1))
+}
+
+# Hugging Face's stand-in, with the repositories below.
+hub="${work}/hub"
+model() {
+  mkdir -p "$(dirname "${hub}/${1}")"
+  { printf 'GGUF' && head -c "${2:-3000}" /dev/urandom; } > "${hub}/${1}"
+}
+model owner/plain/imatrix-Q4_K_M.gguf
+model owner/plain/mmproj-Q4_K_M.gguf
+model owner/plain/Plain-F16.gguf
+model owner/plain/Plain-Q4_K_M.gguf
+model owner/plain/Plain-Q8_0.gguf
+model owner/untagged/Only-IQ2.gguf
+model owner/split/Q4_K_M/Split-Q4_K_M-00001-of-00003.gguf
+model owner/split/Q4_K_M/Split-Q4_K_M-00002-of-00003.gguf
+model owner/split/Q4_K_M/Split-Q4_K_M-00003-of-00003.gguf
+model owner/split/Split-Q8_0.gguf
+for name in busy corrupt dropped gated huge private stuck; do
+  model "owner/is-${name}/Some-Q4_K_M.gguf" 200000
+done
+model owner/preset/Some-Q4_K_M.gguf
+touch "${hub}/owner/preset/preset.ini"
+mkdir -p "${hub}/owner/empty"
+touch "${hub}/owner/empty/README.md"
+
+python3 "${here}/huggingface.py" "${port}" "${hub}" "${work}/requests" &
+readonly server=$!
+trap 'kill ${server} 2> /dev/null || true; rm -rf "${work}"' EXIT
+until curl -s -o /dev/null "http://127.0.0.1:${port}/api/models/none/none"; do sleep 0.1; done
+
+# The run script with bashio stood in for. It prints the arguments
+# llama-server would be started with, one per line.
+cat > "${work}/driver.sh" << 'SCRIPT'
+set -o errexit -o errtrace -o nounset -o pipefail
+bashio::config.has_value() { jq -e --arg k "$1" '.[$k] != null and .[$k] != ""' "${WORK}/options.json" > /dev/null; }
+bashio::config() { jq -r --arg k "$1" '.[$k]' "${WORK}/options.json"; }
+for level in info warning error; do
+  eval "bashio::log.${level}() { echo \"${level}: \$*\" >&2; }"
+done
+source "${LIBRARY}"
+trap 'stop_download; exit 0' TERM
+read_options || exit 1
+resolve_model || exit 1
+report_memory
+build_arguments || exit 1
+printf '%s\n' "${arguments[@]}" "KEY=${LLAMA_API_KEY:-}"
+SCRIPT
+
+readonly defaults='{
+  "model": "owner/plain:Q4_K_M", "delete_unused_models": false, "context_size": 8192,
+  "reasoning": "off", "parallel_slots": 1, "prompt_cache_mb": 0, "log_level": "info"
+}'
+fresh() { rm -rf "${work}/data" && mkdir -p "${work}/data" "${work}/config" && : > "${work}/requests"; }
+# Runs the application with these options over the defaults. Its log is left in
+# the log file and its arguments in the arguments file.
+start() {
+  jq -n --argjson defaults "${defaults}" "\$defaults + (${1:-{\}})" > "${work}/options.json"
+  WORK="${work}" LIBRARY="${library}" HF_ENDPOINT="http://127.0.0.1:${port}" \
+    LLAMA_CPP_MODELS_DIR="${work}/data/models" LLAMA_CPP_CONFIG_DIR="${work}/config" \
+    LLAMA_CPP_PROMPT_CACHE_DIR="${work}/data/prompt-cache" LLAMA_CPP_RETRY_DELAY=1 \
+    LLAMA_CPP_PROGRESS_INTERVAL=1 LLAMA_CPP_MEMINFO="${work}/meminfo" \
+    bash "${work}/driver.sh" > "${work}/arguments" 2> "${work}/log"
+}
+starts() { if start "${2}"; then pass "${1}"; else fail "${1}"; fi; }
+refuses() {
+  if start "${2}"; then
+    fail "${1}: it started"
+  elif grep -q -- "error: .*${3}" "${work}/log"; then
+    pass "${1}"
+  else
+    fail "${1}: the log does not say '${3}'"
+  fi
+}
+logged() { if grep -q -- "${2}" "${work}/log"; then pass "${1}"; else fail "${1}"; fi; }
+# The value after a flag.
+argument() { grep -x -A 1 -- "${1}" "${work}/arguments" | tail -n 1; }
+is() { if [[ "${2}" == "${3}" ]]; then pass "${1}"; else fail "${1}: '${2}' rather than '${3}'"; fi; }
+requests() { grep -c "${1}" "${work}/requests" || true; }
+echo 'MemAvailable:   16000000 kB' > "${work}/meminfo"
+
+echo 'Options'
+fresh
+starts 'the defaults start' '{}'
+is 'the context size is passed' "$(argument --ctx-size)" 8192
+is 'reasoning is passed' "$(argument --reasoning)" off
+is 'one slot is passed' "$(argument --parallel)" 1
+is 'the log level is passed' "$(argument --log-verbosity)" 3
+is 'pages of other sites are kept out' "$(argument --cors-origins)" localhost
+is 'the model is named after its file' "$(argument --alias)" 'Plain-Q4_K_M'
+is 'an unset option adds nothing' "$(grep -c -E -- '--(threads|sleep-idle-seconds|cache-disk)' "${work}/arguments" || true)" 0
+is 'no key is set' "$(grep '^KEY=' "${work}/arguments")" 'KEY='
+starts 'every option set starts' "{parallel_slots: 2, threads: 3, unload_after_minutes: 5, prompt_cache_mb: 64,
+  reasoning: \"auto\", log_level: \"debug\", api_key: \"${key}\", extra_args: \"--mlock --x '{\\\"a b\\\": 1}'\"}"
+is 'each slot gets the whole context' "$(argument --ctx-size)" 16384
+is 'threads are passed' "$(argument --threads)" 3
+is 'minutes become seconds' "$(argument --sleep-idle-seconds)" 300
+is 'the cache in memory is limited' "$(argument --cache-ram)" 64
+is 'the cache on disk has the same limit' "$(argument --cache-disk-max-size)" 64
+is 'the cache on disk has a folder' "$(stat -c %a "$(argument --cache-disk)")" 700
+is 'debug is passed' "$(argument --log-verbosity)" 5
+is 'a quoted extra argument stays whole' "$(argument --x)" '{"a b": 1}'
+is 'the key is given twice' "$(grep '^KEY=' "${work}/arguments")" "KEY=${key},${key}"
+starts 'the prompt cache can be turned off' '{}'
+if [[ -e "${work}/data/prompt-cache" ]]; then fail 'its folder is deleted'; else pass 'its folder is deleted'; fi
+refuses 'a model that is not a repository is refused' '{model: "just-a-name"}' 'has to be a Hugging Face repository'
+refuses 'a model that climbs out of the folder is refused' '{model: "../etc"}' 'has to be a Hugging Face repository'
+refuses 'a key with a comma is refused' '{api_key: "one,two"}' 'comma or a space'
+refuses 'a token that could add a header is refused' '{huggingface_token: "hf_a\nX-Other: b"}' 'not a Hugging Face token'
+refuses 'an unclosed quote is refused' "{extra_args: \"--x 'a\"}" 'never closed'
+
+echo 'Choosing the file'
+fresh
+start '{model: "owner/plain"}' && is 'a repository alone is Q4_K_M' "$(argument --alias)" 'Plain-Q4_K_M'
+start '{model: "owner/plain:f16"}' && is 'the quantization is found in any case' "$(argument --alias)" 'Plain-F16'
+start '{model: "owner/untagged"}' && is 'without a usual one, the first model' "$(argument --alias)" 'Only-IQ2'
+start '{model: "owner/split:Q4_K_M"}' && is 'a split model is named without its part' "$(argument --alias)" 'Split-Q4_K_M'
+is 'every part of it is downloaded' "$(find "${work}/data/models/owner/split" -name '*.gguf' | wc -l)" 3
+is 'it is loaded by the first' "$(argument --model)" "${work}/data/models/owner/split/Q4_K_M/Split-Q4_K_M-00001-of-00003.gguf"
+refuses 'a quantization that is not there is refused' '{model: "owner/plain:Q2_K"}' 'no GGUF model named Q2_K'
+logged 'the files there are listed' 'Plain-Q8_0.gguf'
+refuses 'a repository without a model is refused' '{model: "owner/empty"}' 'no GGUF model'
+refuses 'a preset repository is refused' '{model: "owner/preset"}' 'preset rather than a model'
+
+echo 'Downloading'
+fresh
+start '{}' && start '{}'
+is 'a second start asks Hugging Face for nothing' "$(wc -l < "${work}/requests")" 2
+logged 'and says so' 'downloaded before'
+rm "${work}/data/models/owner/plain/Plain-Q4_K_M.gguf"
+start '{}' && is 'a deleted model is downloaded again' "$(requests /resolve/)" 2
+fresh
+starts 'a busy Hugging Face is asked again' '{model: "owner/is-busy"}'
+logged 'and the wait is logged' 'HTTP 503.*Trying again'
+starts 'a dropped download carries on' '{model: "owner/is-dropped"}'
+is 'from where it stopped' "$(grep dropped/resolve "${work}/requests" | cut -d ' ' -f 2 | paste -s -d ' ')" '- bytes=100002-'
+cmp -s "${hub}/owner/is-dropped/Some-Q4_K_M.gguf" "$(argument --model)" && pass 'and the file is whole' || fail 'and the file is whole'
+refuses 'a corrupt download is refused' '{model: "owner/is-corrupt"}' 'do not match'
+is 'after a second try' "$(requests corrupt/resolve)" 2
+is 'and nothing of it is kept' "$(find "${work}/data/models/owner/is-corrupt" -type f | wc -l)" 0
+refuses 'a repository that is not there is refused' '{model: "owner/missing"}' 'no such repository'
+refuses 'a model larger than the disk is refused' '{model: "owner/is-huge"}' 'The disk has'
+is 'before any of it is downloaded' "$(requests huge/resolve)" 0
+
+fresh
+start '{model: "owner/is-stuck"}' &
+running=$!
+until [[ -s "${work}/data/models/owner/is-stuck/Some-Q4_K_M.gguf.part" ]]; do sleep 0.1; done
+sleep 1.5
+pkill -TERM -f "${work}/driver.sh"
+code=0
+wait "${running}" || code=$?
+is 'a stop during a download is not a failure' "${code}" 0
+logged 'its progress was logged' 'Downloading Some-Q4_K_M.gguf: .* of 200.1 kB, 49%'
+if pgrep -f "is-stuck/resolve" > /dev/null; then fail 'curl is stopped with it'; else pass 'curl is stopped with it'; fi
+start '{model: "owner/is-stuck"}'
+if tail -n 1 "${work}/requests" | grep -q 'bytes=[1-9]'; then pass 'the next start carries on'; else fail 'the next start carries on'; fi
+
+echo 'Secrets'
+fresh
+refuses 'a gated model without a token is refused' '{model: "owner/is-gated"}' 'huggingface_token'
+starts 'and downloaded with one' "{model: \"owner/is-gated\", huggingface_token: \"${token}\", api_key: \"${key}\"}"
+is 'a wrong token is sent' "$(start '{model: "owner/is-private", huggingface_token: "hf_wrong"}' || tail -n 1 "${work}/requests" | cut -d ' ' -f 3)" other-token
+starts 'a private model is downloaded with its token' "{model: \"owner/is-private\", huggingface_token: \"${token}\", api_key: \"${key}\", extra_args: \"--secret-value\", log_level: \"debug\"}"
+if grep -q -e "${token}" -e "${key}" -e secret-value "${work}/log"; then
+  fail 'no secret is logged'
+else
+  pass 'no secret is logged'
+fi
+
+echo 'Models of your own'
+fresh
+model ../config/Mine-Q5_K.gguf
+model ../config/Half-00001-of-00002.gguf
+echo 'not a model' > "${work}/config/text.gguf"
+starts 'a file in the folder starts' '{model_file: "Mine-Q5_K.gguf"}'
+is 'it is named after the file' "$(argument --alias)" 'Mine-Q5_K'
+is 'Hugging Face is not asked' "$(wc -l < "${work}/requests")" 0
+refuses 'a missing file is refused' '{model_file: "Other.gguf"}' 'There is no Other.gguf'
+refuses 'a file that is not a model is refused' '{model_file: "text.gguf"}' 'not a GGUF model'
+refuses 'a path out of the folder is refused' '{model_file: "../data/x.gguf"}' 'inside this application'
+refuses 'a split model missing a part is refused' '{model_file: "Half-00001-of-00002.gguf"}' 'Half-00002-of-00002.gguf is missing'
+
+echo 'Unused models and memory'
+fresh
+start '{}' && start '{model: "owner/untagged"}'
+logged 'an unused model is mentioned' 'not in use take 3'
+is 'and kept' "$(find "${work}/data/models" -name '*.gguf' | wc -l)" 2
+start '{model: "owner/untagged", delete_unused_models: true}'
+is 'unless asked to delete it' "$(find "${work}/data/models" -name '*.gguf')" "${work}/data/models/owner/untagged/Only-IQ2.gguf"
+echo 'MemAvailable:   1 kB' > "${work}/meminfo"
+starts 'a model larger than memory still starts' '{}'
+logged 'with a warning' 'warning: This model does not fit'
+
+if [[ ${failures} -gt 0 ]]; then
+  echo "${failures} check(s) failed."
+  exit 1
+fi
+echo 'Every check passed.'

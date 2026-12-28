@@ -44,6 +44,8 @@ Everything is run from the repository root; the site's own scripts live in
 | Develop the site       | `npm --prefix docs run dev`                                                    | See `docs/README.md`                                                 |
 | Test qBittorrent's VPN | `./.github/scripts/test-qbittorrent-wireguard.sh <image>`                      | After building the image; runs in CI as `Test the WireGuard tunnel`  |
 | Test ClamAV's clamd    | `./.github/scripts/test-clamav.sh <image>`                                     | After building the image; runs in CI as `Test clamd`                 |
+| Test llama.cpp's logic | `./.github/scripts/test-llama-cpp/logic.sh`                                    | Needs no image; runs in CI as `Test llama-server`                    |
+| Test llama.cpp         | `./.github/scripts/test-llama-cpp.sh <image>`                                  | After building the image; runs in CI as `Test llama-server`          |
 | Test Frigate Backup    | `./.github/scripts/test-frigate-backup.sh <image>`                             | After building the image; runs in CI as `Test the backup`            |
 
 Building and booting an application image is the other thing worth running by
@@ -120,6 +122,7 @@ The shared rule is the Conventions bullet above; what it looks like here:
 | `Renovate command`      | `issue_comment`                                         | `renovate-command.yaml`      |
 | `Test ClamAV`           | `push`, `pull_request`                                  | `test-clamav.yaml`           |
 | `Test Frigate Backup`   | `push`, `pull_request`                                  | `test-frigate-backup.yaml`   |
+| `Test llama.cpp`        | `push`, `pull_request`                                  | `test-llama-cpp.yaml`        |
 | `Test qBittorrent`      | `push`, `pull_request`                                  | `test-qbittorrent.yaml`      |
 | `Upstream changelog`    | `pull_request`                                          | `upstream-changelog.yaml`    |
 
@@ -1209,6 +1212,15 @@ renames either function, or bundles `thesidedoor-core` into its command line so
 that there is no import left to redirect, breaks first-start setup while the
 build stays green. Check that the import and both functions survive every Flight
 Finder bump, since its patches automerge.
+
+**A llama.cpp build number says nothing about what changed.** Upstream renames
+options and changes its experimental disk prompt cache between two builds like
+any others, so `.github/renovate.json` offers one a month and never automerges
+it. `Test llama.cpp` is what to read before merging: it boots the image, and
+fails when an option the run script passes is gone, when the saved prompt cache
+no longer comes back after a restart, or when the API key shows up in the log.
+llama-server logs the last four characters of a key given on its own, and only
+the count when there are several, so the run script gives it the same key twice.
 
 **Traefik's `readTimeout` bounds a whole upload, so the run script raises it.**
 Since Traefik 3 it defaults to 60 seconds, counted from a request's first byte

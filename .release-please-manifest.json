@@ -16,6 +16,7 @@
   "immich-machine-learning": "2.0.1",
   "immich-power-tools": "1.1.1",
   "lingarr": "1.4.1",
+  "llama-cpp": "0.1.0",
   "muxarr": "1.1.1",
   "n8n": "1.9.19",
   "nat-gateway": "1.0.7",
