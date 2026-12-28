@@ -81,10 +81,11 @@ was set there would be replaced by these at the next start.
 
 Turn on **Watchdog** on the application's **Info** tab to have Home Assistant
 restart Tailscale when it stops answering, not only when it exits. The check
-fails when Tailscale has been cut off from its control server for more than five
-minutes, or has not reached it within an hour of starting. Waiting for you to
-log in counts towards that hour. It cannot see a fault in Tailscale's relays or
-in Funnel while the control server still answers. It is off by default.
+fails when Tailscale has been cut off from its control server, or has lost its
+address on this host, for more than five minutes, or has not reached it within
+an hour of starting. Waiting for you to log in counts towards that hour. It
+cannot see a fault in Tailscale's relays or in Funnel while the control server
+still answers. It is off by default.
 
 ### Option: `advertise_routes`
 
@@ -320,8 +321,16 @@ with a message while the community app is running, or while anything else on the
 host has that interface.
 
 **The community app has no such check.** Started while this one runs, it fails,
-and it takes this one's connection down with it until you restart this one. So
-turn off its **Start on boot** and **Watchdog** before you start this one.
+and it takes this one's connection down with it. With **Watchdog** on, Home
+Assistant restarts this one after about five minutes, which brings the
+connection back. With it off, restart it yourself. So turn off the community
+app's **Start on boot** and **Watchdog** before you start this one.
+
+If both have Watchdog on, they do not restart each other for ever. Home
+Assistant gives up on an application that fails five times in a row, and one of
+the two is left running: this one, or the community app if it starts in the
+moment this one is stopped, since this one then refuses to start. It may not be
+the one you want, and the connection comes and goes until then.
 
 **Do this from your home network**, or through another way in that is not
 Tailscale. The connection through the community app ends when you stop it, and
@@ -351,7 +360,7 @@ Simpler, and nothing is copied. Tailscale sees a new device.
    | Exit node on other devices | Choose the new one on each                                                                                                   |
    | Policy file                | Change any rule that names the old address                                                                                   |
    | Tailscale Services         | Approve the new device as a host                                                                                             |
-   | Serve, Funnel              | They follow the name, so they work once it is renamed. The certificate is issued again                                       |
+   | Serve, Funnel              | Restart the application after renaming: they keep the name it started with. Set your own `tailscale serve` entries again     |
    | MagicDNS in Home Assistant | Nothing. The setting is Home Assistant's own                                                                                 |
 
 5. Reach Home Assistant from a phone that is off your Wi-Fi. Then uninstall the

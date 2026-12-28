@@ -116,7 +116,7 @@ echo 'Preparing the test networks'
 
 docker build -q -t "${toolbox}" - > /dev/null << 'DOCKERFILE'
 FROM alpine:3.24
-RUN apk add --no-cache bind-tools curl dnsmasq iproute2 iptables jq nftables python3
+RUN apk add --no-cache bind-tools curl dbus dnsmasq iproute2 iptables jq nftables python3
 DOCKERFILE
 
 docker network create --subnet 172.30.32.0/23 --gateway 172.30.33.254 "${prefix}-hassio" > /dev/null
@@ -130,15 +130,16 @@ mkdir -p "${work}/bin" "${work}/fake" "${work}/headscale" "${work}/share"
 cat > "${work}/bin/supervisor.py" << 'PYTHON'
 import http.server, json, os, re
 
-INTERFACE = {
-    'interface': 'lan', 'enabled': True, 'connected': True, 'primary': True,
-    'ipv4': {'method': 'auto', 'address': ['10.231.1.10/24'], 'gateway': '10.231.1.1'},
-    'ipv6': {'method': 'auto', 'address': ['fe80::1/64'], 'gateway': None},
-}
-
 def read(name, default):
     path = '/work/' + name
     return json.load(open(path)) if os.path.exists(path) else default
+
+def interface():
+    return {
+        'interface': 'lan', 'enabled': True, 'connected': True, 'primary': True,
+        'ipv4': {'method': 'auto', 'address': [read('address.json', '10.231.1.10/24')], 'gateway': '10.231.1.1'},
+        'ipv6': {'method': 'auto', 'address': ['fe80::1/64'], 'gateway': None},
+    }
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def answer(self, data, code=200):
@@ -166,10 +167,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             '/info': {'hostname': 'homeassistant'},
             '/core/info': {'port': 8123, 'ssl': False},
             '/dns/info': {**dns, 'host': '172.30.32.3'},
-            '/network/info': {'interfaces': [INTERFACE], 'host_internet': True},
+            '/network/info': {'interfaces': [interface()], 'host_internet': True},
         }
         if re.match(r'^/network/interface/(default|lan)/info$', self.path):
-            return self.answer(INTERFACE)
+            if os.path.exists('/work/network-broken'):
+                return self.answer('Test', 500)
+            return self.answer(interface())
         if self.path in answers:
             return self.answer(answers[self.path])
         self.answer('Not found: ' + self.path, 404)
@@ -271,8 +274,15 @@ unix_socket: /var/run/headscale/headscale.sock
 YAML
 cat > "${work}/headscale/policy.json" << 'JSON'
 {
-  "acls": [{ "action": "accept", "src": ["*"], "dst": ["*:*", "10.231.9.0/24:*"] }],
-  "nodeAttrs": [{ "target": ["*"], "attr": ["drive:share", "https"] }]
+  "acls": [{ "action": "accept", "src": ["*"], "dst": ["*:*"] }],
+  "grants": [
+    {
+      "src": ["*"],
+      "dst": ["*"],
+      "app": { "tailscale.com/cap/drive": [{ "shares": ["*"], "access": "ro" }] }
+    }
+  ],
+  "nodeAttrs": [{ "target": ["*"], "attr": ["drive:access", "drive:share", "https"] }]
 }
 JSON
 docker run -d --name "${prefix}-headscale" --network "${prefix}-lan" --ip 10.231.1.5 \
@@ -457,10 +467,12 @@ check 'a folder in the options is shared' called 'tailscale drive share config /
 check_not 'one that was shared already is not shared again' called 'tailscale drive share media /media'
 rm "${work}/network.json"
 
-fake '{"exit_node": "100.64.0.99"}'
+fake '{"exit_node": "100.64.0.99", "advertise_routes": ["10.231.9.0/24"]}'
 fake_started 'an exit node'
 check 'an exit node is used with the local network still reachable' \
   in_app grep -F -- '--exit-node=100.64.0.99 --exit-node-allow-lan-access=true' /tmp/calls
+
+check 'a single route is advertised' in_app grep -E 'tailscale up .*--advertise-routes=10\.231\.9\.0/24$' /tmp/calls
 
 fake '{"services": [
   {"name": "svc:music", "target": "http://127.0.0.1:13378", "protocol": "http", "port": 80, "path": "/m"},
@@ -545,6 +557,8 @@ check 'the client reaches Home Assistant' wait_for 60 on_client curl -sf -m 5 "h
 check_equal 'which sees the client'\''s own address' "${client}" "$(from "${address}:8123")"
 check_equal 'and an application that listens on the host'\''s address alone' "${client}" "$(from "${address}:8124")"
 
+advertised() { in_app tailscale debug prefs | jq -e --arg route "${1}" '.AdvertiseRoutes | index($route)'; }
+check 'the route is advertised' advertised 10.231.9.0/24
 check_not 'the subnet is out of reach until it is approved' on_client curl -sf -m 5 http://10.231.9.20/
 control nodes approve-routes --identifier "${node}" --routes 10.231.9.0/24 > /dev/null
 check 'the client reaches the subnet through the advertised route' \
@@ -559,6 +573,12 @@ check 'share_homeassistant is set up with Serve' \
   in_app sh -c 'tailscale serve status --json | jq -e ".Foreground[].Web[\"homeassistant.tailnet.test:443\"]"'
 check 'Taildrive shares the folder in the options' \
   in_app sh -c 'tailscale drive list | grep -E "^config +/config"'
+
+drive='http://100.100.100.100:8080/tailnet.test/homeassistant/config'
+check 'and the client reads a file in it' \
+  wait_for 30 on_client sh -c "curl -sf -m 5 ${drive}/policy.json | grep nodeAttrs"
+check_equal 'but writes none, as the policy says' '403' \
+  "$(on_client curl -s -o /dev/null -w '%{http_code}' -m 5 -T /etc/hostname "${drive}/written")"
 
 on_client sh -c 'echo hello > /tmp/hello.txt'
 wait_for 30 on_client tailscale file cp /tmp/hello.txt "${address}:" || true
@@ -577,6 +597,28 @@ check_equal "tailscaled resolves other names through Home Assistant's DNS server
 
 check 'the network this host is on stays ahead of the accepted routes' \
   on_host sh -c 'ip -4 rule | grep "^5000:.*to 10.231.1.0/24 lookup main"'
+# The home network changes under it. The host gets an address on another network
+# beside the one it has, so that Headscale stays within reach, and Supervisor
+# knows the new one alone. At first it fails when asked about it.
+touch "${work}/network-broken"
+on_host ip addr add 10.231.2.10/24 dev lan
+docker exec -d "${prefix}-host" python3 /work/bin/echo.py 10.231.2.10 8125
+check 'a change of address that Supervisor does not answer about is waited out' \
+  wait_for 40 logged 'Trying again until it does'
+check_not 'without stopping' exited
+check 'and with the connection as it was' on_client curl -sf -m 5 "http://${address}:8124/"
+echo '"10.231.2.10/24"' > "${work}/address.json"
+rm "${work}/network-broken"
+check 'then the tailnet is sent to the new address' \
+  wait_for 40 on_client curl -sf -m 5 "http://${address}:8125/"
+rule_for() { on_host sh -c "ip -4 rule | grep '^5000:.*to ${1} lookup main'"; }
+check 'the new network stays ahead of the accepted routes' wait_for 20 rule_for 10.231.2.0/24
+check_not 'and the old one no longer does' rule_for 10.231.1.0/24
+rm "${work}/address.json"
+on_host ip addr del 10.231.2.10/24 dev lan
+check 'and all of it goes back' wait_for 40 on_client curl -sf -m 5 "http://${address}:8124/"
+wait_for 20 rule_for 10.231.1.0/24 || fail 'the first network has its rule again'
+
 check 'TCP segments are kept within the tunnel' on_host nft list table inet tailscale_app_mss
 
 # Everything tailscaled asks of iptables, against what Home Assistant OS has.
@@ -599,13 +641,26 @@ if ! grep -i 'busy' "${work}/rival.log" > /dev/null; then tail -n 20 "${work}/ri
 check_not 'and takes the connection of the first with it, as DOCS.md warns' \
   wait_for 10 on_client curl -sf -m 5 "http://${address}:8123/"
 
+# Five minutes later, by the clock of the health check.
+later() {
+  in_app bash -c 'touch -d "@$(($(date +%s) - 400))" /run/tailscale-health-online'
+}
+check 'the health check allows for a short loss' in_app healthcheck
+later
+check_not 'and fails after five minutes, for Watchdog to restart it' in_app healthcheck
+
 docker stop -t 120 "${prefix}-app" > /dev/null
 check_equal 'it stops without an error' '0' "$(docker inspect -f '{{.State.ExitCode}}' "${prefix}-app")"
 check_equal 'and leaves nothing on the host' '' "$(host_rules)"
 check 'nothing secret is in the log' no_secrets
 
+control nodes rename --identifier "${node}" renamed > /dev/null
 run "${image}" data
 need 'a new container starts from the same data' wait_for 180 started
+later
+check 'which is healthy again' in_app healthcheck
+check 'and shares Home Assistant under the name the device was given meanwhile' \
+  in_app sh -c 'tailscale serve status --json | jq -e ".Foreground[].Web[\"renamed.tailnet.test:443\"]"'
 check_equal 'as the same device' "${address}" "$(in_app tailscale ip -4)"
 check_equal 'without another login' '' "$(login_address)"
 check 'and the subnet is still approved' wait_for 60 on_client curl -sf -m 5 http://10.231.9.20/
@@ -614,6 +669,8 @@ docker kill "${prefix}-app" > /dev/null
 options '{"login_server": "http://10.231.1.5:8080", "userspace_networking": true}'
 run "${image}" data
 need 'after being killed, it starts with userspace networking' wait_for 180 started
+later
+check 'the health check passes without an interface' wait_for 30 in_app healthcheck
 check_equal 'which clears what was left, and adds no rule and no interface' '' \
   "$(host_rules | grep -vE 'ts-|^5[12][0-9]{2}:' || true)"
 check 'the client still reaches Home Assistant' wait_for 60 on_client curl -sf -m 5 "http://${address}:8123/"
@@ -624,27 +681,39 @@ docker stop -t 120 "${prefix}-app" > /dev/null
 
 echo 'Moving from the community app'
 
-# With the privileges it asks for, and userspace networking, since its other
-# mode listens to the host's NetworkManager.
-options '{"login_server": "http://10.231.1.5:8080", "userspace_networking": true}'
-APPARMOR='' run "${community}" data-community --privileged
+# In its normal mode, with the interface. It listens to the host's NetworkManager
+# on D-Bus, so there is a bus, with nobody on it.
+control nodes delete --identifier "${node}" --force > /dev/null
+mkdir -p "${work}/dbus"
+docker exec -d "${prefix}-host" dbus-daemon --system --nofork --nopidfile \
+  --address=unix:path=/work/dbus/system_bus_socket
+options '{"login_server": "http://10.231.1.5:8080", "accept_routes": true, "advertise_routes": ["10.231.9.0/24"]}'
+APPARMOR='' run "${community}" data-community --privileged -v "${work}/dbus:/run/dbus"
 need 'the community app logs in' login
 connected() { in_app /opt/tailscale ip -4; }
 need 'and is connected' wait_for 120 connected
 before="$(connected)"
+node="$(node_id "${before}")"
+control nodes approve-routes --identifier "${node}" --routes 10.231.9.0/24 > /dev/null
+need 'and routes the subnet' wait_for 90 on_client curl -sf -m 5 http://10.231.9.20/
+check 'with its interface' on_host ip link show dev tailscale0
 docker stop -t 120 "${prefix}-app" > /dev/null
 on_host cp -a /work/data-community /work/data-moved
 nodes="$(control nodes list -o json | jq length)"
 
-options '{"login_server": "http://10.231.1.5:8080"}'
-run "${image}" data-moved
-need 'this application starts from a copy of its data' wait_for 180 started
-check_equal 'as the same device' "${before}" "$(in_app tailscale ip -4)"
-check_equal 'without a login' '' "$(login_address)"
-check_equal 'and without adding a device to the tailnet' "${nodes}" "$(control nodes list -o json | jq length)"
-check 'the client reaches Home Assistant at the address it had' \
-  wait_for 60 on_client curl -sf -m 5 "http://${before}:8123/"
-docker stop -t 120 "${prefix}-app" > /dev/null
+for start in 'from a copy of its data' 'again'; do
+  run "${image}" data-moved
+  need "this application starts ${start}" wait_for 180 started
+  check_equal 'as the same device' "${before}" "$(in_app tailscale ip -4)"
+  check_equal 'without a login' '' "$(login_address)"
+  check_equal 'and without adding a device to the tailnet' "${nodes}" "$(control nodes list -o json | jq length)"
+  check 'the client reaches Home Assistant at the address it had' \
+    wait_for 60 on_client curl -sf -m 5 "http://${before}:8123/"
+  check 'and the subnet, with nothing approved again' wait_for 60 on_client curl -sf -m 5 http://10.231.9.20/
+  check_equal 'which sees the host' '10.231.9.10' "$(from 10.231.9.20)"
+  docker stop -t 120 "${prefix}-app" > /dev/null
+done
+check_equal 'and nothing is left on the host' '' "$(host_rules)"
 
 echo
 if [[ ${failures} -gt 0 ]]; then

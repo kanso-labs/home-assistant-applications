@@ -51,15 +51,18 @@ networks_of() {
 }
 
 # The networks this host is on, as Supervisor knows them, which leaves out
-# Docker's own.
+# Docker's own. It fails when Supervisor does not answer, rather than print the
+# networks it got so far, since the missing ones would then lose their rules.
 local_networks() {
-  local interface
-  for interface in $(bashio::network.interfaces); do
-    bashio::network.ipv4_address "${interface}"
-    echo
-    bashio::network.ipv6_address "${interface}"
-    echo
-  done | networks_of
+  local interface interfaces family found addresses=''
+  interfaces=$(bashio::network.interfaces) || return 1
+  for interface in ${interfaces}; do
+    for family in ipv4 ipv6; do
+      found=$("bashio::network.${family}_address" "${interface}") || return 1
+      addresses+="${found}"$'\n'
+    done
+  done
+  networks_of <<< "${addresses}"
 }
 
 # This node's own addresses, or nothing while the interface does not have them.
@@ -76,34 +79,43 @@ tailscale_ipv6() {
 }
 
 # Every address of this host's own interfaces. The containers' and Tailscale's
-# come and go without the network having changed.
+# come and go without the network having changed. Docker names a bridge br- and
+# twelve hexadecimal digits, which tells it from a bridge of the host's own.
 host_addresses() {
   ip -o addr show scope global \
-    | awk '$2 !~ /^(tailscale|veth|docker|br-|hassio)/ { print $2, $3, $4 }' \
+    | awk '$2 !~ /^(tailscale|veth|docker|hassio$)/ && $2 !~ /^br-[0-9a-f]{12}$/ { print $2, $3, $4 }' \
     | sort
 }
 
-# Calls a function whenever this host's addresses change, for as long as the
-# service lives. The kernel has a new address before Supervisor does, so the
-# function is called three times over the half minute after a change, and has to
-# do nothing when there is nothing to do.
+# watch_network <function> [calls]. Calls the function whenever this host's addresses
+# change, for as long as the service lives. The kernel has a new address before
+# Supervisor does, so the function is called every ten seconds for five minutes
+# after a change, and has to do nothing when there is nothing to do. When it
+# fails, as it should while Supervisor does not answer, it is called until it
+# succeeds: the rules from before stay, and the connection with them.
+#
+# With a number as well, it starts with that many calls still to make.
 watch_network() {
-  local previous current calls=0
-  previous=$(host_addresses)
+  local addresses_before addresses_now calls_left="${2:-0}" failing=false
+  # Two services watch at once, and bashio takes what the other one has just
+  # flushed for an empty answer, so each has a cache of its own.
+  __BASHIO_CACHE_DIR="/tmp/.bashio-${1}"
+  addresses_before=$(host_addresses)
   while sleep 10; do
-    current=$(host_addresses)
-    if [[ "${current}" != "${previous}" ]]; then
-      bashio::log.info "The addresses of this host have changed"
-      previous="${current}"
-      calls=3
+    addresses_now=$(host_addresses)
+    if [[ "${addresses_now}" != "${addresses_before}" ]]; then
+      bashio::log.info 'The addresses of this host have changed'
+      addresses_before="${addresses_now}"
+      calls_left=30
     fi
-    if ((calls > 0)); then
-      calls=$((calls - 1))
+    if ((calls_left > 0)); then
       bashio::cache.flush_all
-      if network_known; then
-        "${1}"
-      else
-        calls=$((calls + 1))
+      if network_known && "${1}"; then
+        calls_left=$((calls_left - 1))
+        failing=false
+      elif bashio::var.false "${failing}"; then
+        bashio::log.warning 'Supervisor does not know the network right now. Trying again until it does.'
+        failing=true
       fi
     fi
   done
