@@ -348,8 +348,10 @@ Simpler, and nothing is copied. Tailscale sees a new device.
 1. Install this application, without starting it, and copy the options.
 2. Stop the community app, and turn off its **Start on boot** and **Watchdog**.
 3. Start this one, open its page and log in.
-4. On the [Machines page](https://console.tailscale.com/admin/machines), do
-   again for the new device what belonged to the old one:
+4. Reach Home Assistant from a phone that is off your Wi-Fi, at the new device's
+   `100.x.y.z`, which the
+   [Machines page](https://console.tailscale.com/admin/machines) shows.
+5. On that page, do again for the new device what belonged to the old one:
 
    | What                       | What to do                                                                                                                   |
    | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -363,11 +365,11 @@ Simpler, and nothing is copied. Tailscale sees a new device.
    | Serve, Funnel              | Restart the application after renaming: they keep the name it started with. Set your own `tailscale serve` entries again     |
    | MagicDNS in Home Assistant | Nothing. The setting is Home Assistant's own                                                                                 |
 
-5. Reach Home Assistant from a phone that is off your Wi-Fi. Then uninstall the
-   community app.
+6. Uninstall the community app.
 
-If it does not work, stop this one and start the community app: its identity is
-untouched.
+If the phone does not get through in step 4, stop this one and start the
+community app: its identity is untouched. Once step 5 has removed the old
+device, going back needs a new login there.
 
 ### Keeping the same device
 
