@@ -3,7 +3,8 @@
 # There is no third-party application here: rclone's official build, on the
 # Home Assistant base image with Python, and the script in rootfs that decides
 # what to copy, when to turn an hour into one video, and what to tell Home
-# Assistant. The script needs nothing beyond Python's standard library.
+# Assistant. The script needs nothing beyond Python's standard library, and
+# ffmpeg for the hours whose video it joins itself.
 ARG BUILD_FROM=ghcr.io/home-assistant/base-python:3.15-alpine3.24@sha256:7257c9f4583decb5ebf0d233f2b9e3ebfbbda70feddac1a1cea2e244b290d5b5
 FROM ${BUILD_FROM}
 
@@ -20,14 +21,16 @@ ARG RCLONE_VERSION=1.76.1
 # is fetched with the release, and is trusted only if it is this one.
 ARG SIGNING_KEY=FBF737ECE9F8AB18604BD2AC93935E02FF3B54FA
 
-# tzdata is what names the hourly videos in Home Assistant's time zone. gnupg
+# tzdata is what names the hourly videos in Home Assistant's time zone. ffmpeg
+# joins the segments of an hour that has an empty one, which Frigate's own clip
+# stops at. gnupg
 # checks the signature on rclone's checksums, and is removed again afterwards.
 RUN \
   if [ "${BUILD_ARCH}" = "aarch64" ]; then ARCH="arm64"; \
   elif [ "${BUILD_ARCH}" = "amd64" ]; then ARCH="amd64"; \
   else echo "Unsupported architecture: ${BUILD_ARCH}" && exit 1; fi \
   \
-  && apk add --no-cache tzdata \
+  && apk add --no-cache ffmpeg tzdata \
   && apk add --no-cache --virtual .build-dependencies gnupg \
   \
   && release="https://github.com/rclone/rclone/releases/download/v${RCLONE_VERSION}" \

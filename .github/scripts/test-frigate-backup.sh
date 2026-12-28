@@ -14,7 +14,8 @@
 # that records what it is sent, and an rclone.conf whose remote is a local
 # folder. Its state says it was stopped three hours ago, part way through the
 # hour before last, so the first cycle has to catch up: it copies the current
-# hour's segments, turns the two finished hours into one video each, and
+# hour's segments, turns the two finished hours into one video each, the first
+# of them around two empty segments, which Frigate's clip would stop at, and
 # deletes a video past the retention while leaving a file of its own age that is
 # not in the application's layout. Nothing reaches Google Drive, Home Assistant
 # or Frigate.
@@ -94,16 +95,20 @@ subprocess.run(
     ['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=10',
      '-t', '10', '-c:v', 'libx264', '-g', '10', '-pix_fmt', 'yuv420p', '/tmp/segment.mp4'],
     check=True)
-def place(start, written):
+def place(start, written, empty=False):
     import time
     folder = time.strftime('/media/frigate/recordings/%Y-%m-%d/%H/front_door', time.gmtime(start))
     os.makedirs(folder, exist_ok=True)
     path = f'{folder}/{time.strftime("%M.%S", time.gmtime(start))}.mp4'
-    shutil.copy('/tmp/segment.mp4', path)
+    if empty:
+        open(path, 'w').close()
+    else:
+        shutil.copy('/tmp/segment.mp4', path)
     os.utime(path, (written, written))
 for hour in (current - 3 * 3600, current - 2 * 3600):
     for i in range(12):
-        place(hour + 10 * i, hour + 10 * i + 10)
+        # Two empty ones, as an abrupt stop leaves them.
+        place(hour + 10 * i, hour + 10 * i + 10, hour == current - 3 * 3600 and i in (4, 5))
 for i in range(6):
     place(current + 10 * i, current + 10 * i + 10)
 place(now - 5, now)
@@ -256,14 +261,17 @@ duration() {
     ffprobe -v error -show_entries format=duration -of csv=p=0 "${1/${work}/}"
 }
 for hour in $((current - 3 * 3600)) $((current - 2 * 3600)); do
+  # The first hour has two empty segments of its twelve.
+  held=120
+  if [[ "${hour}" -eq $((current - 3 * 3600)) ]]; then held=100; fi
   video="$(video_path "${hour}")"
   name="${video#"${work}/backup/"}"
   if [[ -s "${video}" ]]; then
     seconds="$(duration "${video}")"
-    if awk -v s="${seconds}" 'BEGIN { exit !(s >= 115 && s <= 125) }'; then
-      pass "${name} holds the hour's two minutes (${seconds} s)"
+    if awk -v s="${seconds}" -v held="${held}" 'BEGIN { exit !(s >= held - 5 && s <= held + 5) }'; then
+      pass "${name} holds the hour's ${held} seconds of footage (${seconds} s)"
     else
-      fail "${name} lasts ${seconds} s, not the hour's two minutes"
+      fail "${name} lasts ${seconds} s, not the hour's ${held} seconds of footage"
     fi
   else
     fail "${name} was not uploaded"

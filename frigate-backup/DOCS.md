@@ -217,7 +217,8 @@ remote, never the whole tree. Ten minutes after an hour ends, it:
 
 1. asks Frigate for the hour, at
    `/api/<camera>/start/<start>/end/<end>/clip.mp4`, which Frigate builds from
-   its own recordings without re-encoding them;
+   its own recordings without re-encoding them, unless the hour has
+   [empty segments](#empty-segments);
 2. streams it straight to the remote, without writing it to disk;
 3. checks that the remote holds every byte sent, that the video is at least 90%
    the size of the hour's segments, and that it lasts at least 80% as long as
@@ -237,6 +238,43 @@ and the hour is tried again: after 2 minutes, then 4, 8 and so on, but at least
 once an hour, so a stuck hour is not downloaded and uploaded again every cycle.
 An hour that still has no video a day after it ended keeps its segments, and the
 log says so; they stay until the retention deletes them.
+
+### Empty segments
+
+When Frigate or the server stops abruptly, as in a power cut, Frigate can be
+left with segments of 0 bytes. Frigate still counts them as recordings, and its
+clip of the hour ends at the first one, whatever comes after it.
+
+So when an hour has an empty segment, or the hour before ends with one, the
+application makes the video itself. ffmpeg joins the segments that hold footage,
+read from Frigate's recordings folder, the same way Frigate does: without
+re-encoding them, and without writing to disk. The video leaves the gap out, so
+it is shorter than an hour. It starts with the end of the last segment of the
+hour before, when that one runs into the hour, as Frigate's own clip does.
+
+The segments in the remote are deleted only once that video is known to hold
+them all, so they are kept, and the video is not made, when:
+
+- one of them is no longer on Frigate's disk as it was copied, because Frigate
+  deleted it since or a power cut emptied it. The remote then has the only copy;
+- ffmpeg reports any error, or cannot read one of them;
+- the video is shorter than the segments it was joined from, by more than half
+  of the shortest one.
+
+It is tried again for a day, like any other video, and then the segments stay in
+the remote until the retention deletes them.
+
+An empty segment is not footage: it is not copied to the remote, by the ordinary
+backup or the backfill, and does not count in the checks or in the sensor's
+`newest_segment`. Any that version 0.4.1 or an earlier one copied go with their
+hour's segments.
+
+Those versions gave up on such hours. After the update, each one still named in
+the notification **Frigate Backup is not making hourly videos** is tried again,
+one a cycle, if Frigate still has every segment of it that the remote has. One
+that fails three times, or that Frigate has deleted part of, stays as it was.
+
+### Catching up, and restarts
 
 A catch-up after downtime can mean many videos in one cycle. The segments of the
 hours still being recorded are copied again after each one, so the remote stays
@@ -545,6 +583,10 @@ and [its forum](https://forum.rclone.org/). For Frigate, see
 
 This application is new rather than a port. Its shape follows the other
 applications in this repository.
+
+[FFmpeg](https://ffmpeg.org/), as Alpine Linux packages it, joins the segments
+of the hours that have empty ones. That build is licensed under the GPL and the
+LGPL.
 
 rclone is developed by
 [Nick Craig-Wood and its contributors](https://github.com/rclone/rclone) and is
