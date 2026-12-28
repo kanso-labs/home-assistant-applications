@@ -54,7 +54,7 @@ configuration:
   prompt_cache_mb:
     description: >-
       Memória, em MB, para os prompts já lidos, para que a próxima requisição
-      que começa igual não precise lê-los de novo. O mesmo tanto é usado no
+      que começa igual não precise lê-los de novo. Até o dobro disso é usado no
       disco, para mantê-los depois de uma reinicialização. 0 desliga os dois.
     name: Cache de prompts
   reasoning:

@@ -35,21 +35,21 @@ there and ask Hugging Face for nothing.
 
 ## Configuration
 
-| Option               | Default                          | What it sets                                                 |
-| -------------------- | -------------------------------- | ------------------------------------------------------------ |
-| Model                | `unsloth/Qwen3.5-4B-GGUF:Q4_K_M` | The model to download, as `repository:quantization`          |
-| Model file           | none                             | A `.gguf` file of your own, used instead of Model            |
-| Hugging Face token   | none                             | For a model whose page asks you to sign in                   |
-| Delete unused models | off                              | Deletes earlier models once the current one is here          |
-| Context size         | `8192`                           | How many tokens one request can use, its answer included     |
-| Reasoning            | `off`                            | Whether the model thinks before it answers                   |
-| Parallel requests    | `1`                              | How many requests are answered at the same time              |
-| Threads              | automatic                        | How many processor threads to use                            |
-| Prompt cache         | `1024`                           | MB of memory, and of disk, for prompts already read          |
-| Unload after         | never                            | Minutes without a request before the model's memory is freed |
-| API key              | none                             | The key every request has to carry                           |
-| Extra arguments      | none                             | Anything else to pass to `llama-server`                      |
-| Log level            | `info`                           | `error`, `warning`, `info` or `debug`                        |
+| Option               | Default                          | What it sets                                                        |
+| -------------------- | -------------------------------- | ------------------------------------------------------------------- |
+| Model                | `unsloth/Qwen3.5-4B-GGUF:Q4_K_M` | The model to download, as `repository:quantization`                 |
+| Model file           | none                             | A `.gguf` file of your own, used instead of Model                   |
+| Hugging Face token   | none                             | For a model whose page asks you to sign in                          |
+| Delete unused models | off                              | Deletes earlier models once the current one is here                 |
+| Context size         | `8192`                           | How many tokens one request can use, its answer included            |
+| Reasoning            | `off`                            | Whether the model thinks before it answers                          |
+| Parallel requests    | `1`                              | How many requests are answered at the same time                     |
+| Threads              | automatic                        | How many processor threads to use                                   |
+| Prompt cache         | `1024`                           | MB of memory for prompts already read, and up to twice that of disk |
+| Unload after         | never                            | Minutes without a request before the model's memory is freed        |
+| API key              | none                             | The key every request has to carry                                  |
+| Extra arguments      | none                             | Anything else to pass to `llama-server`                             |
+| Log level            | `info`                           | `error`, `warning`, `info` or `debug`                               |
 
 A setting that cannot work stops the application, with the reason in the log.
 
@@ -85,9 +85,9 @@ rest of the machine.
 **Prompt cache** is what makes the second question fast. Reading the
 instructions and the device list is most of the work of a short command, and the
 cache keeps them read, for the next request that starts the same way. When the
-application stops, the cache is written to disk, up to the same size, and the
-first request after a restart uses it. `0` turns off both. Keeping it on disk is
-an experimental feature of llama.cpp.
+application stops, the cache is written to disk, and the first request after a
+restart uses it. Up to twice the size set here is used on the disk. `0` turns
+off both. Keeping it on disk is an experimental feature of llama.cpp.
 
 **Unload after** gives the memory back while nobody is asking. The next request
 then waits for the model to be read from the disk again, which takes from
@@ -267,13 +267,17 @@ ones take, and **Delete unused models** deletes them. Uninstalling the
 application deletes them all.
 
 A download is not started unless it leaves 1 GB free on the disk, and room for
-twice the prompt cache. If something else fills the disk meanwhile, the download
-stops and what there was of it is deleted.
+twice the prompt cache. Where there is no room, lowering **Prompt cache** can
+make it. If something else fills the disk meanwhile, the download stops and the
+unfinished file is deleted. A finished model is only deleted by **Delete unused
+models**, which does it before a download only when that makes the new model
+fit, and otherwise once the new one is here.
 
 A download is checked against the hash Hugging Face lists. One that arrives
 broken twice is not tried again, so that a failing machine does not download it
-for ever. To try again, choose another model, start the application, and then
-choose the first one again.
+for ever. To try again, choose another model and start the application, which
+can be stopped at once, and then choose the first one again. A download that
+fails because of the connection is tried again on the next start.
 
 **The saved prompt cache holds the text of recent prompts**, which includes the
 names and states of your devices and what was said. It is readable only inside

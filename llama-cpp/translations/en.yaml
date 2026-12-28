@@ -51,8 +51,8 @@ configuration:
   prompt_cache_mb:
     description: >-
       Memory, in MB, for prompts already read, so that the next request that
-      starts the same way skips them. As much again is used on the disk, to keep
-      them over a restart. 0 turns both off.
+      starts the same way skips them. Up to twice as much is used on the disk,
+      to keep them over a restart. 0 turns both off.
     name: Prompt cache
   reasoning:
     description: >-

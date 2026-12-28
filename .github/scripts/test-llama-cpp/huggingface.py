@@ -94,6 +94,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.answer(404)
             return
         start = 0
+        if repository.endswith('-norange') and self.headers.get('Range'):
+            # The whole file, whatever part was asked for. curl hangs up on it.
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            return
         if self.headers.get('Range'):
             start = int(self.headers['Range'].removeprefix('bytes=').rstrip('-'))
         if start >= len(data):
@@ -107,6 +113,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if repository.endswith('-dropped') and first(self.path):
             rest = rest[: len(rest) // 2]
+        if repository.endswith('-norange') and (first(self.path) or first(f'{self.path} again')):
+            rest = rest[: len(rest) // 2]
+        if repository.endswith('-dead'):
+            return
         if repository.endswith('-stuck') and first(self.path):
             self.wfile.write(rest[: len(rest) // 2])
             self.wfile.flush()

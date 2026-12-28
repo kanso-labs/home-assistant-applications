@@ -40,9 +40,11 @@ model owner/split/Q4_K_M/Split-Q4_K_M-00001-of-00003.gguf
 model owner/split/Q4_K_M/Split-Q4_K_M-00002-of-00003.gguf
 model owner/split/Q4_K_M/Split-Q4_K_M-00003-of-00003.gguf
 model owner/split/Split-Q8_0.gguf
-for name in busy corrupt dropped filling-stuck gated huge private stuck; do
+for name in busy corrupt dead dropped filling-stuck gated huge norange private stuck; do
   model "owner/is-${name}/Some-Q4_K_M.gguf" 200000
 done
+model owner/is-halfway-stuck/Two-Q4_K_M-00001-of-00002.gguf
+model owner/is-halfway-stuck/Two-Q4_K_M-00002-of-00002.gguf 200000
 model owner/preset/Some-Q4_K_M.gguf
 touch "${hub}/owner/preset/preset.ini"
 mkdir -p "${hub}/owner/empty"
@@ -88,7 +90,7 @@ start() {
   WORK="${work}" LIBRARY="${library}" HF_ENDPOINT="http://127.0.0.1:${port}" \
     LLAMA_CPP_MODELS_DIR="${work}/data/models" LLAMA_CPP_CONFIG_DIR="${work}/config" \
     LLAMA_CPP_PROMPT_CACHE_DIR="${work}/data/prompt-cache" LLAMA_CPP_RETRY_DELAY=1 \
-    LLAMA_CPP_PROGRESS_INTERVAL=1 LLAMA_CPP_SPACE_INTERVAL=0.5 \
+    LLAMA_CPP_PROGRESS_INTERVAL=1 LLAMA_CPP_SPACE_INTERVAL=0.5 LLAMA_CPP_TRIES=3 \
     LLAMA_CPP_MEMINFO="${work}/meminfo" LLAMA_CPP_APP_DIR="${work}/app" \
     timeout 30 bash "${work}/driver.sh" > "${work}/arguments" 2> "${work}/log"
 }
@@ -102,6 +104,9 @@ refuses() {
     fail "${1}: the log does not say '${3}'"
   fi
 }
+not_logged() { if grep -q -- "${2}" "${work}/log"; then fail "${1}"; else pass "${1}"; fi; }
+there() { if [[ -f "${work}/data/models/${2}" ]]; then pass "${1}"; else fail "${1}"; fi; }
+gone() { if [[ -e "${work}/data/models/${2}" ]]; then fail "${1}"; else pass "${1}"; fi; }
 logged() { if grep -q -- "${2}" "${work}/log"; then pass "${1}"; else fail "${1}"; fi; }
 # The value after a flag.
 argument() { grep -x -A 1 -- "${1}" "${work}/arguments" | tail -n 1; }
@@ -147,6 +152,13 @@ is 'a quoted extra argument stays whole' "$(argument --x)" '{"a b": 1}'
 is 'the key is given twice' "$(grep '^KEY=' "${work}/arguments")" "KEY=${key},${key}"
 mkdir "${work}/data/prompt-cache/13700" && start '{prompt_cache_mb: 64}'
 is 'the cache of an earlier build is deleted' "$(ls "${work}/data/prompt-cache")" 13741
+cp "${work}/app/llama-server" "${work}/llama-server"
+echo 'echo "version: 1.2.0-dev"' > "${work}/app/llama-server"
+mkdir "${work}/data/prompt-cache/unknown" && touch "${work}/data/prompt-cache/unknown/old.cache"
+starts 'a build that does not say its number starts' '{prompt_cache_mb: 64}'
+is 'with nothing another build may have saved' "$(find "${work}/data/prompt-cache" -type f | wc -l)" 0
+logged 'and says so' 'warning: llama-server does not say which build'
+cp "${work}/llama-server" "${work}/app/llama-server"
 starts 'the prompt cache can be turned off' '{}'
 if [[ -e "${work}/data/prompt-cache" ]]; then fail 'its folder is deleted'; else pass 'its folder is deleted'; fi
 refuses 'a model that is not a repository is refused' '{model: "just-a-name"}' 'has to be a Hugging Face repository'
@@ -190,11 +202,21 @@ refuses 'the next start refuses it at once' '{model: "owner/is-corrupt"}' 'downl
 is 'without downloading it' "$(requests corrupt/resolve)" 2
 jq --null-input --raw-output '"owner/is-corrupt\t1111"' > "${work}/data/models/.broken"
 refuses 'unless Hugging Face lists another hash' '{model: "owner/is-corrupt"}' 'arrived broken twice'
+logged 'and the way to try again is short' 'can be stopped at once'
 start '{}'
 refuses 'or another model was chosen in between' '{model: "owner/is-corrupt"}' 'arrived broken twice'
 refuses 'a repository that is not there is refused' '{model: "owner/missing"}' 'no such repository'
 refuses 'a model larger than the disk is refused' '{model: "owner/is-huge"}' 'The disk has'
 is 'before any of it is downloaded' "$(requests huge/resolve)" 0
+
+fresh
+refuses 'a server that cannot resume ends the start' '{model: "owner/is-norange"}' 'did not carry on from where it stopped'
+is 'after a second try' "$(requests norange/resolve)" 4
+not_logged 'which is not blamed on the machine' 'memory or disk'
+gone 'nor recorded as a broken model' .broken
+starts 'the next start downloads it' '{model: "owner/is-norange"}'
+refuses 'a connection that never gets anywhere ends the start' '{model: "owner/is-dead"}' 'failed 3 times in a row'
+gone 'and is not recorded as a broken model either' .broken
 
 fresh
 start '{model: "owner/is-stuck"}' &
@@ -206,7 +228,7 @@ code=0
 wait "${running}" || code=$?
 is 'a stop during a download is not a failure' "${code}" 0
 logged 'its progress was logged' 'Downloading Some-Q4_K_M.gguf: .* of 200.0 kB, 49%'
-if pgrep -f "is-stuck/resolve" > /dev/null; then fail 'curl is stopped with it'; else pass 'curl is stopped with it'; fi
+if pgrep -f ":${port}/owner/is-stuck/resolve" > /dev/null; then fail 'curl is stopped with it'; else pass 'curl is stopped with it'; fi
 start '{model: "owner/is-stuck"}'
 if [[ "$(tail -n 1 "${work}/requests")" == *bytes=[1-9]* ]]; then pass 'the next start carries on'; else fail 'the next start carries on'; fi
 
@@ -222,6 +244,58 @@ is 'a disk that fills stops the download' "${code}" 1
 logged 'and says so' 'error: .*running out of space'
 is 'and leaves nothing of it behind' "$(find "${work}/data/models" -type f | wc -l)" 0
 refuses 'and it is not started again without room' '{model: "owner/is-filling-stuck"}' 'The disk has'
+rm "${work}/available"
+
+echo 'Keeping finished models when there is no room'
+readonly plain='owner/plain/Plain-Q4_K_M.gguf' cache='prompt_cache_mb: 1024'
+fresh
+start '{}'
+# Less than the margin and twice the cache need, and more than they would need
+# with the cache counted once.
+echo 3000000000 > "${work}/available"
+starts 'the same model in another case starts on a short disk' "{model: \"owner/plain:q4_k_m\", ${cache}}"
+there 'and is still there' "${plain}"
+starts 'and without its quantization' "{model: \"owner/plain\", ${cache}}"
+there 'and is still there' "${plain}"
+is 'neither downloads it again' "$(requests /resolve/)" 1
+refuses 'room is kept for twice the prompt cache' "{model: \"owner/untagged\", ${cache}}" 'up to 2048 MB for the prompt cache'
+logged 'and lowering it is offered' 'lower prompt_cache_mb.* 0 needs 2048 MB less'
+starts 'which makes the room' '{model: "owner/untagged"}'
+rm "${work}/available"
+start '{model: "owner/split:Q4_K_M"}'
+split="${work}/data/models/owner/split/Q4_K_M/Split-Q4_K_M"
+mv "${split}-00002-of-00003.gguf" "${split}-00002-of-00003.gguf.part"
+truncate -s 1000 "${split}-00002-of-00003.gguf.part"
+echo 1000000000 > "${work}/available"
+refuses 'a split model missing a part is refused without room' '{model: "owner/split:Q4_K_M"}' 'The disk has'
+is 'its finished parts are still there' "$(find "${split%/*}" -name '*.gguf' | wc -l)" 2
+is 'and the unfinished one is not' "$(find "${split%/*}" -name '*.part' | wc -l)" 0
+two="${work}/data/models/owner/is-halfway-stuck"
+mkdir -p "${two}"
+cp "${hub}/owner/is-halfway-stuck/Two-Q4_K_M-00001-of-00002.gguf" "${two}/"
+echo 9000000000 > "${work}/available"
+start '{model: "owner/is-halfway-stuck"}' &
+running=$!
+until [[ -s "${two}/Two-Q4_K_M-00002-of-00002.gguf.part" ]]; do sleep 0.1; done
+echo 1000000000 > "${work}/available"
+wait "${running}" || true
+is 'a disk that fills costs only the unfinished part' "$(ls "${two}")" 'Two-Q4_K_M-00001-of-00002.gguf'
+
+fresh
+rm "${work}/available"
+start '{}'
+echo 5000000000 > "${work}/available"
+refuses 'a model too large even without the others is refused' '{model: "owner/is-huge", delete_unused_models: true}' 'would not be enough, so they are kept'
+there 'the others are still there' "${plain}"
+not_logged 'and no option is offered that is on already' 'Turning on'
+refuses 'a download that fails with room for both' '{model: "owner/is-corrupt", delete_unused_models: true}' 'arrived broken twice'
+there 'leaves the other model too' "${plain}"
+# The margin and a little: room for a second model only without the first.
+echo 1073743000 > "${work}/available"
+refuses 'without room for both it is refused' '{model: "owner/untagged"}' 'Turning on delete_unused_models makes enough room'
+there 'and the other is kept' "${plain}"
+starts 'unless the others are to be deleted' '{model: "owner/untagged", delete_unused_models: true}'
+gone 'and then they are' "${plain}"
 rm "${work}/available"
 
 echo 'Secrets'
@@ -257,6 +331,7 @@ is 'and kept' "$(find "${work}/data/models" -name '*.gguf' | wc -l)" 2
 start '{model: "owner/untagged", delete_unused_models: true}'
 is 'unless asked to delete it' "$(find "${work}/data/models" -name '*.gguf')" "${work}/data/models/owner/untagged/Only-IQ2.gguf"
 logged 'the context is counted' 'at a time, 5.0 GB'
+logged 'and is in the total' 'In all 5.0 GB'
 echo 'MemAvailable:   4000000 kB' > "${work}/meminfo"
 starts 'a context larger than memory still starts' '{}'
 logged 'with a warning' 'warning: This does not fit'

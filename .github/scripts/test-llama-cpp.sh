@@ -204,6 +204,10 @@ docker stop -t 60 "${app}" > /dev/null
 keep_logs
 check 'a stop is not a failure' test "$(exit_code)" = 0
 check 'the prompt cache is saved' test -n "$(docker run --rm -v "${work}/data:/data:ro" "${toolbox}" find /data/prompt-cache -name '*.cache' -size +0)"
+# A build whose number cannot be read loses its cache at every start.
+build="$(sed -n -E 's/^ARG BUILD_FROM=.*:server-b([0-9]+).*/\1/p' "${here}/../../llama-cpp/Dockerfile")"
+check "under the number of the pinned build, ${build:-unknown}" \
+  test "$(docker run --rm -v "${work}/data:/data:ro" "${toolbox}" ls /data/prompt-cache)" = "${build:-unread}"
 before="$(wc -l < "${work}/requests")"
 start
 check 'it is healthy again' wait_for 120 healthy

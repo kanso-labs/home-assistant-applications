@@ -22,6 +22,9 @@ readonly space_interval="${LLAMA_CPP_SPACE_INTERVAL:-5}"
 readonly endpoint="${HF_ENDPOINT:-https://huggingface.co}"
 
 readonly retry_delay_longest=300
+# How often in a row a download may fail without a single new byte before the
+# start gives up. With the delays above, that is over half an hour.
+readonly tries_without_progress="${LLAMA_CPP_TRIES:-12}"
 # Left free on the disk after a download. Home Assistant keeps its own database
 # on the same one.
 readonly disk_margin=$((1024 * 1024 * 1024))
@@ -284,24 +287,28 @@ download_model() {
 
   # What this download keeps, if the others have to go to make room for it.
   files=()
-  local index total=0 present=0 target
+  unfinished=()
+  local index total=0 left=0 target here
   for index in "${!paths[@]}"; do
     total=$((total + sizes[index]))
     target="${models_dir}/${repository}/${paths[index]}"
     files+=("${target}" "${target}.part")
-    if [[ -f "${target}" ]]; then
-      present=$((present + $(total_size "${target}")))
-    elif [[ -f "${target}.part" ]]; then
-      present=$((present + $(total_size "${target}.part")))
+    unfinished+=("${target}.part")
+    if [[ ! -f "${target}" ]]; then
+      here="$(size_so_far "${target}.part")"
+      left=$((left + (here < sizes[index] ? sizes[index] - here : 0)))
     fi
   done
 
-  bashio::log.info "${model} is ${paths[0]}, $(gb "${total}") to download, and needs about that much memory while it runs."
-  if [[ ${present} -gt 0 ]]; then
-    bashio::log.info "$(gb "${present}") of it is already here."
+  bashio::log.info "${model} is ${paths[0]}, $(gb "${total}") in all, and needs about that much memory while it runs."
+  if [[ ${left} -lt ${total} ]]; then
+    bashio::log.info "$(gb $((total - left))) of it is already here."
   fi
-  if ! has_room $((total - present)); then
-    rm -f "${files[@]}"
+  # With nothing left to download there is nothing to refuse: the same model
+  # under another spelling of the option starts as it did before. A refusal
+  # deletes what is unfinished, and never a finished file.
+  if [[ ${left} -gt 0 ]] && ! has_room "${left}"; then
+    rm -f "${unfinished[@]}"
     return 1
   fi
 
@@ -328,11 +335,15 @@ not_broken_before() {
     for hash in "$@"; do
       if [[ "${hash}" == "${broken_hash}" ]]; then
         bashio::log.error "${model} was downloaded twice before, and arrived broken both times, so it is not downloaded again. The machine's memory or disk may be failing, or something on the network may be changing the file."
-        bashio::log.error "To try again, choose another model, start the application, and then choose this one again."
+        how_to_try_again
         return 1
       fi
     done
   fi
+}
+
+how_to_try_again() {
+  bashio::log.error "To try again, choose another model and start the application. It can be stopped at once, with no need to wait for that model's download. Then choose this one again."
 }
 
 describe() {
@@ -375,16 +386,38 @@ available_bytes() {
 has_room() {
   local needed=$((${1} + 2 * prompt_cache_mb * 1024 * 1024 + disk_margin)) available
   available="$(available_bytes)"
-  if [[ ${available} -lt ${needed} && "${delete_unused_models}" == 'true' ]]; then
+  if [[ ${available} -ge ${needed} ]]; then
+    return 0
+  fi
+
+  # The other models go first only when that is what makes this one fit. Where
+  # there is room for both, they stay until this one is downloaded and checked.
+  local -a unused=()
+  local reclaimable=0 enough='false'
+  find_unused
+  if [[ ${#unused[@]} -gt 0 ]]; then
+    reclaimable="$(total_size "${unused[@]}")"
+  fi
+  if [[ $((available + reclaimable)) -ge ${needed} ]]; then
+    enough='true'
+  fi
+  if [[ "${enough}" == 'true' && "${delete_unused_models}" == 'true' ]]; then
     bashio::log.info "The disk is short of space, so the other models are deleted before the download rather than after it."
     unused_models
-    available="$(available_bytes)"
+    return 0
   fi
-  if [[ ${available} -lt ${needed} ]]; then
-    bashio::log.error "The disk has $(gb "${available}") free and this needs $(gb "${needed}"): $(gb "${1}") to download, up to $((2 * prompt_cache_mb)) MB for the prompt cache, and $(gb "${disk_margin}") left over for Home Assistant."
-    bashio::log.error "Free some space, choose a smaller model, or turn on delete_unused_models if an earlier model is still here."
-    return 1
+
+  bashio::log.error "The disk has $(gb "${available}") free and this needs $(gb "${needed}"): $(gb "${1}") to download, up to $((2 * prompt_cache_mb)) MB for the prompt cache, and $(gb "${disk_margin}") left over for Home Assistant."
+  if [[ "${enough}" == 'true' ]]; then
+    bashio::log.error "Turning on delete_unused_models makes enough room: the models that are not in use take $(gb "${reclaimable}")."
+  elif [[ ${reclaimable} -gt 0 ]]; then
+    bashio::log.error "The models that are not in use take $(gb "${reclaimable}"). Deleting them would not be enough, so they are kept."
   fi
+  if [[ ${prompt_cache_mb} -gt 0 ]]; then
+    bashio::log.error "To keep this model, lower prompt_cache_mb. Each MB less needs 2 MB less of the disk, and 0 needs $((2 * prompt_cache_mb)) MB less."
+  fi
+  bashio::log.error "Otherwise free some space, or choose a smaller model."
+  return 1
 }
 
 stop_download() {
@@ -405,7 +438,8 @@ download_file() {
   local repository="${1}" path="${2}" size="${3}" hash="${4}"
   local target="${models_dir}/${repository}/${path}"
   local part="${target}.part" answer="${target}.status"
-  local delay="${retry_delay_first}" discarded=0 before now status code
+  local delay="${retry_delay_first}" before now status code
+  local broken=0 restarts=0 idle=0
 
   if [[ -f "${target}" ]]; then
     return 0
@@ -429,8 +463,8 @@ download_file() {
       # 23 is curl's own, for a write that failed.
       if [[ ${status} -eq 23 || ${status} -eq ${out_of_space} ]]; then
         # Home Assistant's database is on this disk, and needs the room more.
-        rm -f "${files[@]}"
-        bashio::log.error "The disk is running out of space, so the download was stopped and what there was of it deleted. Free some space, or choose a smaller model."
+        rm -f "${unfinished[@]}"
+        bashio::log.error "The disk is running out of space, so the download was stopped and the unfinished file deleted. Free some space, or choose a smaller model."
         return 1
       fi
 
@@ -442,13 +476,28 @@ download_file() {
             ;;
         esac
         # 33: the server cannot carry on from the middle. 416: what is here is
-        # not the start of the file any more.
+        # not the start of the file any more. Neither says that the file is
+        # broken, so the next start may try again.
         if [[ ${status} -eq 33 || "${code}" == '416' ]]; then
-          discard "${part}" "${hash}" || return 1
+          rm -f "${part}"
+          restarts=$((restarts + 1))
+          if [[ ${restarts} -ge 2 ]]; then
+            bashio::log.error "${model} could not be downloaded. The connection dropped twice, and the server did not carry on from where it stopped. Start the application again to try once more."
+            return 1
+          fi
+          wait_to_retry "The server does not carry on from $(gb "${now}") of $(gb "${size}"), so the download starts from the beginning." "${delay}"
+          continue
         fi
         # Any progress means the connection is worth trying again soon.
         if [[ ${now} -gt ${before} ]]; then
           delay="${retry_delay_first}"
+          idle=0
+        else
+          idle=$((idle + 1))
+          if [[ ${idle} -ge ${tries_without_progress} ]]; then
+            bashio::log.error "${model} could not be downloaded. The connection to Hugging Face failed ${idle} times in a row (curl error ${status}, $(describe "${code}")). The download carries on from $(gb "${now}") when the application is started again."
+            return 1
+          fi
         fi
         wait_to_retry "The download stopped at $(gb "${now}") of $(gb "${size}") (curl error ${status}, $(describe "${code}"))." "${delay}"
         delay="$(next_delay "${delay}")"
@@ -461,7 +510,15 @@ download_file() {
       return 0
     fi
 
-    discard "${part}" "${hash}" || return 1
+    # All of it is here, and it is not the file Hugging Face lists.
+    rm -f "${part}"
+    broken=$((broken + 1))
+    if [[ ${broken} -ge 2 ]]; then
+      printf '%s\t%s\n' "${model}" "${hash}" > "${broken_record}"
+      bashio::log.error "The download of ${model} arrived broken twice, so it is not tried again. The machine's memory or disk may be failing, or something on the network may be changing the file."
+      how_to_try_again
+      return 1
+    fi
     bashio::log.warning "${path##*/} does not match what Hugging Face lists, so it is downloaded again."
   done
 }
@@ -471,18 +528,6 @@ size_so_far() {
     total_size "${1}"
   else
     echo 0
-  fi
-}
-
-# Throws away what was downloaded, and fails the second time.
-discard() {
-  rm -f "${1}"
-  discarded=$((discarded + 1))
-  if [[ ${discarded} -ge 2 ]]; then
-    printf '%s\t%s\n' "${model}" "${2}" > "${broken_record}"
-    bashio::log.error "The download of ${model} arrived broken twice, so it is not tried again. The machine's memory or disk may be failing, or something on the network may be changing the file."
-    bashio::log.error "To try again, choose another model, start the application, and then choose this one again."
-    return 1
   fi
 }
 
@@ -528,17 +573,22 @@ has_hash() {
   [[ "$(sha256sum "${1}" | cut -d ' ' -f 1)" == "${2}" ]]
 }
 
-# Deletes every model but the one files names, or says how much space they take.
-unused_models() {
-  local -a unused=()
+# Sets unused to every model file but the ones files names.
+find_unused() {
   local file keep
+  unused=()
   while IFS= read -r -d '' file; do
     for keep in "${files[@]}"; do
       if [[ "${file}" == "${keep}" ]]; then continue 2; fi
     done
     unused+=("${file}")
   done < <(find "${models_dir}" -type f \( -name '*.gguf' -o -name '*.part' \) -print0)
+}
 
+# Deletes every model but the one files names, or says how much space they take.
+unused_models() {
+  local -a unused=()
+  find_unused
   if [[ ${#unused[@]} -eq 0 ]]; then
     return 0
   fi
@@ -634,6 +684,10 @@ build_arguments() {
     local build cache
     build="$(server_build)"
     cache="${prompt_cache_dir}/${build}"
+    if [[ "${build}" == 'unknown' ]]; then
+      bashio::log.warning "llama-server does not say which build it is, so the saved prompt cache is not used: another build may have written it."
+      rm -r -f "${cache}"
+    fi
     mkdir -p "${cache}"
     chmod 700 "${prompt_cache_dir}"
     find "${prompt_cache_dir}" -mindepth 1 -maxdepth 1 ! -name "${build}" -exec rm -r -f {} +
