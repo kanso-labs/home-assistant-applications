@@ -147,14 +147,18 @@ It stops growing once the prompt cache is full, which here took five questions
 with a different device list each. Part of it is the model's file as Linux keeps
 it in memory, which it can take back: 3.1 GB of the 5.2 GB was not.
 
-At each start the log adds up the model, its context and the prompt cache, and
-compares them with the memory available. **If they do not fit, it warns and
-starts anyway**, and what most likely happens is that Linux kills `llama-server`
-for running the machine out of memory, and possibly other applications with it.
-The application then stops, and the log says so. Choose a smaller model, or
-lower the context size, the parallel requests or the prompt cache. The context
-is llama.cpp's own estimate, and grows with both the context size and the
-parallel requests: for the default model, 131072 tokens take about 5 GB.
+**For any other model, read the start of the log.** At each start it adds up the
+model, its context and the full prompt cache, as "In all", and compares them
+with the memory available. Allow about 0.5 GB more than it says: it said 4.7 GB
+for the first row above, which reached 5.2 GB. The total is known only once the
+model is downloaded; before that, the log gives the size of its file. **If they
+do not fit, it warns and starts anyway**, and what most likely happens is that
+Linux kills `llama-server` for running the machine out of memory, and possibly
+other applications with it. The application then stops, and the log says so.
+Choose a smaller model, or lower the context size, the parallel requests or the
+prompt cache. The context is llama.cpp's own estimate, and grows with both the
+context size and the parallel requests: for the default model, 131072 tokens
+take about 5 GB.
 
 **On a slow processor, reading is what takes the time.** The instructions and
 the device list of a home are thousands of tokens, and a small computer reads
