@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.4.2...frigate-backup-v0.5.0) (2026-12-28)
+
+
+### Features
+
+* **frigate-backup:** show missing footage as a card, so the hourly video keeps the clock ([#1420](https://github.com/kanso-labs/home-assistant-applications/issues/1420)) ([c6068cd](https://github.com/kanso-labs/home-assistant-applications/commit/c6068cd349207cfce66855f95a3a57fae4db707d))
+
+
+### Bug Fixes
+
+* **frigate-backup:** make the video of an hour with empty segments ([#1418](https://github.com/kanso-labs/home-assistant-applications/issues/1418)) ([71a061e](https://github.com/kanso-labs/home-assistant-applications/commit/71a061e01b5d7759c91c960704fee21a6990e715))
+
 ## [0.4.2](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.4.1...frigate-backup-v0.4.2) (2026-12-28)
 
 
