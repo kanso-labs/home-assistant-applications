@@ -1,0 +1,86 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Prepares the two DNS proxies MagicDNS needs in Home Assistant
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+
+# Home Assistant's DNS server can ask MagicDNS, and tailscaled asks Home
+# Assistant's DNS server for whatever it does not know, which would be a loop.
+# Two dnsmasq break it. The ingress proxy answers Home Assistant's DNS server in
+# MagicDNS's place, and the egress proxy is the only DNS server tailscaled
+# knows. Each forwards only the names that belong on its side.
+
+declare dns port resolver address
+declare configured=false invalid=false
+
+for dns in $(bashio::dns.servers); do
+  if [[ "${dns}" == "dns://${MAGICDNS_IPV4}" || "${dns}" == "dns://${MAGICDNS_IPV6}" ]]; then
+    configured=true
+  fi
+done
+if bashio::var.false "${configured}"; then
+  bashio::log.notice \
+    "To use MagicDNS in Home Assistant, make it a DNS server:" \
+    "ha dns options --servers dns://${MAGICDNS_IPV4}"
+  bashio::log.notice 'See "DNS" in the documentation.'
+fi
+
+# The stage 2 hook turns userspace networking on in this case, so this only
+# stops the start when it could not.
+for dns in $(bashio::dns.locals); do
+  if [[ "${dns}" == "dns://${MAGICDNS_IPV4}" || "${dns}" == "dns://${MAGICDNS_IPV6}" ]]; then
+    bashio::log.fatal "Do not make ${dns#dns://} a DNS server under Settings, System, Network."
+    invalid=true
+  fi
+done
+if bashio::var.true "${invalid}"; then
+  bashio::exit.nok 'See "DNS" in the documentation.'
+fi
+
+# free_port <first>: the first port nothing on this host listens on.
+free_port() {
+  local candidate
+  for ((candidate = ${1}; candidate < ${1} + 1000; candidate++)); do
+    if ! netstat -lntu | awk '{ print $4 }' | grep ":${candidate}$" > /dev/null; then
+      echo "${candidate}"
+      return 0
+    fi
+  done
+  bashio::log.fatal "No free port from ${1} on for a DNS proxy"
+  return 1
+}
+port=$(free_port 53127)
+echo "${port} $(free_port 51100)" > "${PORTS_FILE}"
+
+# Home Assistant's DNS server, asked for while resolv.conf still names it. The
+# original is kept, because a container that is restarted rather than recreated
+# comes back with the resolv.conf written below.
+if [[ ! -f /etc/resolv.home-assistant.conf ]]; then
+  cp /etc/resolv.conf /etc/resolv.home-assistant.conf
+fi
+resolver=$(awk '$1 == "nameserver" { print $2; exit }' /etc/resolv.home-assistant.conf)
+address=$(
+  dig "@${resolver}" dns.local.hass.io A +short \
+    | awk '/^[0-9.]+$/ && !found { found = 1; print }' || true
+)
+if bashio::var.is_empty "${address}"; then
+  bashio::exit.nok "Home Assistant's DNS server did not give its own address"
+fi
+echo "${address}" > /run/tailscale-home-assistant-dns
+
+# The egress proxy is all this container resolves names through from here on.
+# Docker mounts resolv.conf as a file of its own, so it is written in place, and
+# tailscaled does the same when it accepts the tailnet's DNS settings. It is the
+# container's file, never the host's.
+rm -f /etc/resolv.pre-tailscale-backup.conf
+echo "nameserver ${EGRESS_IPV4}" > /etc/resolv.conf
+
+hold_magicdns
+
+# Until the tailnet's DNS settings are known, everything goes to Home
+# Assistant's DNS server.
+echo 'RESTRICTED' > /run/tailscale-dns-mode
+: > /run/tailscale-dns-domains

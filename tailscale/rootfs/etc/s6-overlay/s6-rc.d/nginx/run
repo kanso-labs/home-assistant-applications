@@ -1,0 +1,15 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Runs nginx, which hands ingress to Tailscale's web interface
+# ==============================================================================
+# This application is on the host's network, so it listens only on the address
+# Supervisor reaches it at, and on the port Supervisor chose.
+address=$(bashio::app.ip_address)
+port=$(bashio::app.ingress_port)
+echo "listen ${address}:${port} default_server;" > /run/tailscale-ingress.conf
+
+bashio::log.info 'Starting nginx'
+exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+  nginx -c /etc/nginx/tailscale.conf

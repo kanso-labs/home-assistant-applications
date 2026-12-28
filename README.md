@@ -62,6 +62,7 @@ one's `DOCS.md` covers its options, what it maps, and how it is backed up.
 | [Seadexerr](./seadexerr)                             | Prowlarr indexer offering the SeaDex release of each anime, built on your Home Assistant.                                | None                |
 | [Seerr](./seerr)                                     | Request and discovery front end for Jellyfin, Plex and Emby, feeding Radarr and Sonarr.                                  | Ingress, port 5055  |
 | [Sonarr](./sonarr)                                   | Smart PVR that follows the shows you watch and grabs new episodes as they appear.                                        | Ingress, port 8989  |
+| [Tailscale](./tailscale)                             | Joins Home Assistant to your Tailscale network, with subnet routes, exit nodes, Serve, Funnel, Taildrop and Taildrive.   | Ingress             |
 | [Tautulli](./tautulli)                               | Watches your Plex server: what is played, by whom, where and how, with history, graphs and notifications.                | Ingress, port 8181  |
 | [Tdarr](./tdarr)                                     | Runs your library through flows of FFmpeg, HandBrake and MKVToolNix steps, built on your Home Assistant.                 | Ingress, port 8265  |
 | [Traefik](./traefik)                                 | Reverse proxy that sends each request to the application its host name belongs to, routed from the Configuration tab.    | Ingress             |

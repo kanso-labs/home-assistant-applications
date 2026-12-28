@@ -1,0 +1,58 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Shares Home Assistant with Tailscale Serve or Funnel
+# ==============================================================================
+declare mode port address status name attempt code
+declare -a request
+
+mode=$(bashio::config 'share_homeassistant')
+port=$(bashio::config 'share_on_port')
+status=$(tailscale status --json --peers=false)
+
+if ! jq -e '.Self.CapMap // {} | has("https")' <<< "${status}" > /dev/null; then
+  bashio::log.fatal 'HTTPS certificates are off for this tailnet.'
+  bashio::exit.nok 'See "Option: share_homeassistant" in the documentation.'
+fi
+if [[ "${mode}" == 'funnel' ]] \
+  && ! jq -e '.Self.CapMap // {} | has("funnel")' <<< "${status}" > /dev/null; then
+  bashio::log.fatal "This tailnet's policy does not let this device use Funnel."
+  bashio::exit.nok 'See "Option: share_homeassistant" in the documentation.'
+fi
+
+address="127.0.0.1:$(bashio::core.port)"
+request=(-s -o /dev/null -w '%{http_code}')
+if bashio::var.true "$(bashio::core.ssl)"; then
+  bashio::log.notice 'Home Assistant uses SSL itself, which Tailscale makes unnecessary, and which costs speed.'
+  request+=(-k "https://${address}")
+  address="https+insecure://${address}"
+else
+  request+=("http://${address}")
+  address="http://${address}"
+fi
+
+# Home Assistant may still be starting. If it does not answer in a minute and a
+# half, sharing it goes ahead: this may be the only way in, and it works as soon
+# as Home Assistant does.
+for ((attempt = 0; attempt < 18; attempt++)); do
+  code=$(curl --connect-timeout 1 --max-time 1 "${request[@]}" || true)
+  if [[ "${code}" == 200 ]]; then break; fi
+  if ((attempt == 0)); then bashio::log.info 'Waiting for Home Assistant'; fi
+  sleep 5
+done
+if [[ "${code}" != 200 ]]; then
+  bashio::log.warning 'Home Assistant does not answer, so whether it accepts a reverse proxy is unknown'
+elif [[ $(curl -H 'X-Forwarded-For: 127.0.0.1' "${request[@]}" || true) != 200 ]]; then
+  bashio::log.fatal 'Home Assistant turns away requests from a reverse proxy.'
+  bashio::exit.nok 'See "Option: share_homeassistant" in the documentation.'
+fi
+
+name=$(jq -r '.Self.DNSName | rtrimstr(".")' <<< "${status}")
+printf '%s\n' "${name}:${port}" "${address}" > /run/tailscale-share
+
+# In the foreground, so that sharing ends with this service and tailscaled keeps
+# nothing of it.
+bashio::log.info "Sharing Home Assistant with ${mode} at https://${name}:${port}"
+exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+  tailscale "${mode}" --bg=false --https="${port}" --set-path=/ "${address}"

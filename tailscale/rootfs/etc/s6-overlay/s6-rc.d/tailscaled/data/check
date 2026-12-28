@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Whether the service answers, which s6-notifyoncheck asks until it does.
+set -euo pipefail
+
+[[ -S /var/run/tailscale/tailscaled.sock ]]

@@ -1,0 +1,53 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Advertises the Tailscale Services in the options
+# ==============================================================================
+declare current service name target protocol port path
+declare -a services=() configured=() options
+
+current=$(tailscale serve status --json)
+# One JSON object per line.
+readarray -t services < <(bashio::config 'services')
+readarray -t configured < <(printf '%s\n' "${services[@]}" | jq -r '.name' | sort -u)
+
+if printf '%s\n' "${services[@]}" \
+  | jq -e 'select(.protocol == "https" or .protocol == "tls-terminated-tcp")' > /dev/null \
+  && ! tailscale status --json --peers=false \
+    | jq -e '.Self.CapMap // {} | has("https")' > /dev/null; then
+  bashio::log.fatal 'services uses https or tls-terminated-tcp, and HTTPS certificates are off for this tailnet.'
+  bashio::exit.nok 'See "Option: services" in the documentation.'
+fi
+
+# tailscaled keeps services across restarts, so each one it has is taken away
+# first, whether it is gone from the options or about to be written again.
+for name in $(jq -r '.Services // {} | keys[]' <<< "${current}"); do
+  if ! printf '%s\n' "${configured[@]}" | grep -Fx -- "${name}" > /dev/null; then
+    bashio::log.info "No longer advertising ${name}"
+  fi
+  tailscale serve drain "${name}" || bashio::log.warning "Could not drain ${name}"
+  tailscale serve clear "${name}" || bashio::log.warning "Could not clear ${name}"
+done
+
+for service in "${services[@]}"; do
+  if bashio::var.is_empty "${service}"; then
+    continue
+  fi
+  name=$(jq -r '.name' <<< "${service}")
+  target=$(jq -r '.target' <<< "${service}")
+  protocol=$(jq -r '.protocol' <<< "${service}")
+  port=$(jq -r '.port' <<< "${service}")
+  path=$(jq -r '.path // empty' <<< "${service}")
+
+  options=(serve "--service=${name}" "--${protocol}=${port}")
+  if bashio::var.has_value "${path}"; then
+    options+=("--set-path=${path}")
+  fi
+  options+=("${target}")
+
+  bashio::log.info "Advertising ${name} (${protocol} on ${port}${path:+, ${path}}) for ${target}"
+  if ! tailscale "${options[@]}"; then
+    bashio::exit.nok "Could not advertise ${name}"
+  fi
+done

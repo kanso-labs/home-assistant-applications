@@ -4,6 +4,12 @@
     "rarlab": {
       "defaultRegistryUrlTemplate": "https://www.rarlab.com/rar_add.htm",
       "format": "html"
+    },
+    "tailscale": {
+      "defaultRegistryUrlTemplate": "https://pkgs.tailscale.com/stable/?mode=json",
+      "transformTemplates": [
+        "{\"releases\": [{\"version\": \"v\" & TarballsVersion}], \"sourceUrl\": \"https://github.com/tailscale/tailscale\"}"
+      ]
     }
   },
   "customManagers": [
@@ -170,6 +176,7 @@
         "qbittorrent-nox",
         "raydak-labs/configarr",
         "rclone/rclone",
+        "tailscale/tailscale",
         "traefik/traefik"
       ],
       "semanticCommitType": "fix"

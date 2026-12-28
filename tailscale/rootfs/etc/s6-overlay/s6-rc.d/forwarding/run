@@ -1,0 +1,58 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Sends what the tailnet asks of this node to the host's own address
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+
+declare current=''
+
+# The first address of a family on the default interface that can be a target.
+host_address() {
+  local address
+  for address in $("bashio::network.${1}_address"); do
+    if ! link_local "${address}" && forwarding_enabled "${address}"; then
+      echo "${address%/*}"
+      return 0
+    fi
+  done
+}
+
+forward() {
+  local from4 from6 to4='' to6='' wanted
+  from4=$(tailscale_ipv4)
+  from6=$(tailscale_ipv6)
+  if default_interface_known; then
+    to4=$(host_address ipv4)
+    to6=$(host_address ipv6)
+  fi
+  wanted="${from4} ${to4} ${from6} ${to6}"
+  if [[ "${wanted}" == "${current}" ]]; then
+    return 0
+  fi
+  current="${wanted}"
+
+  remove_forwarding
+  if [[ -z "${to4}${to6}" ]]; then
+    bashio::log.warning 'This host has no address to send connections from the tailnet to'
+  fi
+  if [[ -n "${from4}" && -n "${to4}" ]]; then
+    bashio::log.info "Sending connections to ${from4} on to ${to4}"
+    forward_to_host ip "${from4}" "${to4}"
+  fi
+  if [[ -n "${from6}" && -n "${to6}" ]]; then
+    bashio::log.info "Sending connections to ${from6} on to ${to6}"
+    forward_to_host ip6 "${from6}" "${to6}"
+  fi
+}
+
+if ! default_interface_known; then
+  log_error_with_banner 'This host has no default interface to send connections from the tailnet to'
+fi
+forward
+echo >&3
+watch_network forward

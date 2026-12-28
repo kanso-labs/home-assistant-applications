@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Whether the service answers, which s6-notifyoncheck asks until it does.
+set -euo pipefail
+
+address=$(cat /run/tailscale-ipv4)
+if [[ -z "${address}" ]]; then address=$(cat /run/tailscale-ipv6); fi
+port=$(cut -d ' ' -f 2 /run/tailscale-dns-ports)
+[[ -n "$(dig "@${address}" -p "${port}" readiness.ingress.tailscale.app A +short 2> /dev/null)" ]]

@@ -1,0 +1,23 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Waits for the local network
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+
+# After a power cut the router can come up later than Home Assistant. Going on
+# without it is better than not starting, since this may be the only way in.
+declare attempt
+
+for ((attempt = 0; attempt < 60; attempt++)); do
+  if default_interface_known; then
+    exit 0
+  fi
+  if ((attempt == 0)); then
+    bashio::log.info 'Waiting for the local network'
+  fi
+  sleep 5
+done
+bashio::log.warning 'The local network is not up'

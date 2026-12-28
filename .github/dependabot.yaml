@@ -49,6 +49,7 @@ updates:
       - /seadexerr
       - /seerr
       - /sonarr
+      - /tailscale
       - /tautulli
       - /tdarr
       - /traefik
