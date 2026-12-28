@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.20](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.19...n8n-v1.9.20) (2026-12-28)
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.21 ([#1432](https://github.com/kanso-labs/home-assistant-applications/issues/1432)) ([8e3f5ac](https://github.com/kanso-labs/home-assistant-applications/commit/8e3f5ac59ca9937ff38aaab83538b5e7beb98b42))
+
 ## [1.9.19](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.18...n8n-v1.9.19) (2026-12-28)
 
 

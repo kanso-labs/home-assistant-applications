@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.1.1...muxarr-v1.1.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* update ghcr.io/kirovair/muxarr docker tag to v0.9.24 ([#1433](https://github.com/kanso-labs/home-assistant-applications/issues/1433)) ([9e7e753](https://github.com/kanso-labs/home-assistant-applications/commit/9e7e753ce2af3f4f80b3013376765d214f793902))
+
+
+### Upstream changes
+
+* **v0.9.24:** ["Default track" on the subtitle tab has a new choice, "Only forced subtitles"](https://github.com/KirovAir/muxarr/issues/115) ([9e7e753](https://github.com/kanso-labs/home-assistant-applications/commit/9e7e753ce2af3f4f80b3013376765d214f793902))
+* **v0.9.24:** [A file with more than one episode gets its title and original language from Sonarr](https://github.com/KirovAir/muxarr/issues/117) ([9e7e753](https://github.com/kanso-labs/home-assistant-applications/commit/9e7e753ce2af3f4f80b3013376765d214f793902))
+* **v0.9.24:** [A forced flag on an audio track no longer keeps it from being the default](https://github.com/KirovAir/muxarr/issues/118) ([9e7e753](https://github.com/kanso-labs/home-assistant-applications/commit/9e7e753ce2af3f4f80b3013376765d214f793902))
+* **v0.9.24:** An MP4 whose only subtitle is SDH no longer keeps showing up as needing work with "Default track" on "Spec compliant" ([9e7e753](https://github.com/kanso-labs/home-assistant-applications/commit/9e7e753ce2af3f4f80b3013376765d214f793902))
+
 ## [1.1.1](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.1.0...muxarr-v1.1.1) (2026-12-06)
 
 
