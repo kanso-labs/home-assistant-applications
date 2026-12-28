@@ -1,0 +1,51 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Refuses to start beside another Tailscale on this host
+# ==============================================================================
+# Two of them would share this host's network, and with it the tailscale0
+# interface, the firewall chains and the routing rules each one writes and, when
+# it stops, takes away. When the two also share a machine identity, both drop in
+# and out of the tailnet. So this runs before anything touches the network, and
+# a failure here stops the start.
+readonly COMMUNITY_APP='a0d7b954_tailscale'
+
+declare state
+
+# Any application may read another's information. The token goes in on standard
+# input, where no process list shows it. An application that is not installed
+# answers with an error, which is as good as one that is stopped.
+state=$(
+  curl -s -m 10 -H @- "http://supervisor/addons/${COMMUNITY_APP}/info" \
+    <<< "Authorization: Bearer ${SUPERVISOR_TOKEN:-}" \
+    | jq -r '.data.state? // empty' 2> /dev/null || true
+)
+if [[ "${state}" == 'started' || "${state}" == 'startup' ]]; then
+  bashio::log.fatal 'The Tailscale app of the Home Assistant Community Apps is running.'
+  bashio::log.fatal 'The two cannot run at once. Stop that one, turn off its "Start on boot" and "Watchdog", and start this one again.'
+  bashio::log.fatal 'If you are connected through it, read "Moving from the community app" in the documentation first.'
+  bashio::exit.nok
+fi
+
+if bashio::config.false 'userspace_networking' \
+  && ip link show dev tailscale0 &> /dev/null; then
+  bashio::log.fatal 'This host already has a tailscale0 interface, so another Tailscale is running on it.'
+  bashio::log.fatal 'It can be another application, or Tailscale installed on the host itself. Stop it, and start this one again.'
+  bashio::exit.nok
+fi
+
+# What a run that was killed rather than stopped left on this host. Anything
+# still wanted is written again.
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+for undo in release_magicdns remove_egress remove_magicdns remove_magicdns_replies remove_forwarding remove_mss; do
+  "${undo}" || bashio::log.warning "Could not clean up after the last run (${undo})"
+done
+for network in $(protected_networks); do
+  protect_network del "${network}" || true
+done
+
+mkdir -p /data/state

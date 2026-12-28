@@ -4,6 +4,12 @@
     "rarlab": {
       "defaultRegistryUrlTemplate": "https://www.rarlab.com/rar_add.htm",
       "format": "html"
+    },
+    "tailscale": {
+      "defaultRegistryUrlTemplate": "https://pkgs.tailscale.com/stable/?mode=json",
+      "transformTemplates": [
+        "{\"releases\": [{\"version\": \"v\" & TarballsVersion}], \"sourceUrl\": \"https://github.com/tailscale/tailscale\"}"
+      ]
     }
   },
   "customManagers": [
@@ -176,6 +182,7 @@
         "qbittorrent-nox",
         "raydak-labs/configarr",
         "rclone/rclone",
+        "tailscale/tailscale",
         "traefik/traefik"
       ],
       "semanticCommitType": "fix"
@@ -212,6 +219,13 @@
       "matchPackageNames": ["ghcr.io/ggml-org/llama.cpp"],
       "schedule": ["* * 1-3 * *"],
       "updateNotScheduled": false
+    },
+    {
+      "automerge": false,
+      "changelogUrl": "https://tailscale.com/changelog",
+      "description": "For many people Tailscale is the only way in to their Home Assistant, so a release that breaks it locks them out of the place they would repair it from. Its bumps also arrive without upstream's notes, which its GitHub releases do not carry. So a minor or a major waits for a person to read the changelog this links. It follows the preset's automerge rule, so it wins. Patches still automerge while neither is waiting, since Renovate folds them into the minor while one is.",
+      "matchDepNames": ["tailscale/tailscale"],
+      "matchUpdateTypes": ["major", "minor"]
     },
     {
       "description": "Immich expects its server and its machine learning to be the same version, so a new release moves both applications in one pull request. That pull request releases both, the one intended exception to one application per pull request.",

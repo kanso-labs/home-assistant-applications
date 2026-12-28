@@ -1,0 +1,8 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Reads the tailnet's DNS settings into the two DNS proxies
+# ==============================================================================
+magicdns-settings
+s6-svc -ruwR /run/service/magicdns-egress-proxy

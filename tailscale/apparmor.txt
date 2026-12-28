@@ -1,0 +1,84 @@
+#include <tunables/global>
+
+# Everything the application may do, and nothing by default: no mounts, no
+# loading of kernel modules, no other devices, and no writing outside the places
+# below. Reading is allowed everywhere, since the container holds nothing it
+# should not read.
+profile tailscale flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # ---------------------------------------------------------------- Privileges
+
+  # The interface, its routes, the firewall, and raw sockets.
+  capability net_admin,
+  capability net_raw,
+  # The DNS proxies listen on port 53 for a tailnet with IPv6 alone.
+  capability net_bind_service,
+  # Starting services under another user or group, and stopping them.
+  capability kill,
+  capability setgid,
+  capability setuid,
+  # Writing to the folders Taildrive shares, whoever owns the files.
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability fsetid,
+
+  network inet dgram,
+  network inet raw,
+  network inet stream,
+  network inet6 dgram,
+  network inet6 raw,
+  network inet6 stream,
+  network netlink dgram,
+  network netlink raw,
+  # Finding direct paths to other devices, by reading packets off the wire.
+  network packet dgram,
+  network packet raw,
+  network unix dgram,
+  network unix stream,
+  unix,
+
+  # Only ever the application's own processes, which are all it can see.
+  ptrace (read),
+  signal,
+
+  # --------------------------------------------------------------------- Files
+
+  / r,
+  /** r,
+
+  # Programs, all of which stay under this profile.
+  /{,usr/}{bin,sbin}/** mrix,
+  /{,usr/}lib/** mrix,
+  /command/** mrix,
+  /etc/s6-overlay/** mrix,
+  /init mrix,
+  /package/** mrix,
+  /run/{s6,s6-rc*,service}/** mrix,
+  /usr/libexec/** mrix,
+  /usr/local/bin/** mrix,
+
+  # What it keeps, and what it only needs while it runs. The stage 2 hook takes
+  # services out of /etc/s6-overlay.
+  /data/ rw,
+  /data/** rwkl,
+  /etc/resolv.* rwkl,
+  /etc/s6-overlay/** rwl,
+  /run/ rw,
+  /run/** rwkl,
+  /tmp/ rw,
+  /tmp/** rwkl,
+  /var/lib/nginx/** rwk,
+  /var/log/nginx/** rwk,
+  owner /proc/*/fd/* rw,
+
+  /dev/console rw,
+  /dev/net/tun rw,
+  /dev/pts/* rw,
+  /dev/tty rw,
+
+  # The folders Taildrive can share, and /share/taildrop.
+  /{app_configs,backup,config,local_apps,media,share,ssl}/ rw,
+  /{app_configs,backup,config,local_apps,media,share,ssl}/** rwkl,
+}

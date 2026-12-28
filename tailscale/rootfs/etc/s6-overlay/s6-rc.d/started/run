@@ -1,0 +1,16 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Marks that everything has started once
+# ==============================================================================
+# See take_down, for which a service failing after this is not a failed start.
+touch /run/tailscale-started
+
+if [[ -f /run/tailscale-error ]]; then
+  bashio::log.magenta '------------------------------------------------------------'
+  bashio::log.magenta 'Something went wrong while starting. Tailscale is running, to'
+  bashio::log.magenta 'keep the connection, but not all of it works. See the errors'
+  bashio::log.magenta 'above.'
+  bashio::log.magenta '------------------------------------------------------------'
+fi

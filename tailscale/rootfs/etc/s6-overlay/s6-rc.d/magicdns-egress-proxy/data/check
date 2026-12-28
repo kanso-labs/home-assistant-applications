@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Whether the service answers, which s6-notifyoncheck asks until it does.
+set -euo pipefail
+
+[[ -n "$(dig @127.100.100.100 readiness.egress.tailscale.app A +short 2> /dev/null)" ]]

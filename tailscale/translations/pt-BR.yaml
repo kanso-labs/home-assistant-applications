@@ -1,0 +1,136 @@
+configuration:
+  accept_dns:
+    description: >-
+      Usar as configurações de DNS da sua tailnet, da página DNS do console de
+      administração. Desligado, só os nomes dos dispositivos da própria tailnet
+      são resolvidos.
+    name: Aceitar DNS
+  accept_routes:
+    description: >-
+      Alcançar as sub-redes que outros dispositivos da sua tailnet roteiam. Uma
+      sub-rede em que este host já está continua sempre na rede local.
+    name: Aceitar rotas
+  advertise_connector:
+    description: >-
+      Oferecer este dispositivo como conector de aplicativos, para que o tráfego
+      dos aplicativos que você escolher saia pelo endereço dele.
+    name: Anunciar como conector de aplicativos
+  advertise_exit_node:
+    description: >-
+      Oferecer este dispositivo como nó de saída, para que outros enviem todo o
+      tráfego de internet pela sua casa. Precisa ser aprovado na página Machines
+      do console de administração. Não pode ser usado junto com um nó de saída.
+    name: Anunciar como nó de saída
+  advertise_routes:
+    description: >-
+      Sub-redes que seus outros dispositivos alcançam por este, como
+      192.168.1.0/24. Cada uma precisa ser aprovada na página Machines do
+      console de administração.
+    name: Anunciar rotas de sub-rede
+  advertise_tags:
+    description: >-
+      Tags deste dispositivo, como tag:homeassistant. A política da sua tailnet
+      precisa defini-las, e os Tailscale Services precisam de uma.
+    name: Anunciar tags
+  exit_node:
+    description: >-
+      O endereço Tailscale do nó de saída pelo qual este host envia seu tráfego
+      de internet, ou auto:any. Não pode ser usado enquanto este dispositivo for
+      um nó de saída.
+    name: Usar nó de saída
+  log_suppression:
+    description: >-
+      Omitir as mensagens do tailscaled depois das primeiras 200. Desligue
+      enquanto investiga um problema.
+    name: Reduzir o log
+  log_upload:
+    description: >-
+      Enviar os logs do próprio Tailscale para log.tailscale.com. Algumas
+      políticas de tailnet exigem isso.
+    name: Enviar logs ao Tailscale
+  login_server:
+    description: >-
+      O servidor de controle em que este dispositivo entra. Mude para usar o
+      seu, como o Headscale.
+    name: Servidor de login
+  services:
+    description: >-
+      Tailscale Services que este dispositivo oferece, cada um com um nome
+      próprio, para algo que roda aqui ou em outro lugar da sua rede. Este
+      dispositivo precisa de uma tag e de ser aprovado como host na página
+      Services do console de administração.
+    fields:
+      name:
+        description: O nome do serviço, começando com svc, como svc:music.
+        name: Nome
+      path:
+        description: >-
+          O caminho em que responde, só para http e https. O padrão é /.
+        name: Caminho
+      port:
+        description: A porta em que responde.
+        name: Porta
+      protocol:
+        description: >-
+          Como responde. https e tls-terminated-tcp precisam dos certificados
+          HTTPS, na página DNS do console de administração.
+        name: Protocolo
+      target:
+        description: >-
+          Para onde as requisições vão, com a porta, como http://127.0.0.1:8080,
+          ou tcp://192.168.1.10:22 para os dois protocolos TCP.
+        name: Destino
+    name: Serviços
+  share_homeassistant:
+    description: >-
+      Dar ao Home Assistant um endereço com certificado válido. serve o oferece
+      à sua tailnet, e funnel a toda a internet.
+    name: Compartilhar o Home Assistant
+  share_on_port:
+    description: >-
+      A porta desse endereço. O Tailscale permite 443, 8443 e 10000.
+    name: Porta do compartilhamento
+  snat_subnet_routes:
+    description: >-
+      Fazer as sub-redes verem o tráfego da tailnet como vindo deste host.
+      Desligue apenas para interligar redes inteiras (site-to-site).
+    name: NAT de origem nas rotas de sub-rede
+  stateful_filtering:
+    description: >-
+      Encaminhar às sub-redes e à internet só os pacotes que respondem a uma
+      conexão aberta de lá.
+    name: Filtragem com estado
+  taildrive:
+    description: >-
+      As pastas do Home Assistant compartilhadas com a sua tailnet pelo
+      Taildrive. A política da tailnet diz quem pode ler e quem pode escrever.
+    name: Pastas do Taildrive
+  taildrop:
+    description: >-
+      Receber os arquivos que seus outros dispositivos enviam com o Taildrop, na
+      pasta /share/taildrop.
+    name: Taildrop
+  tweaks:
+    description: Contornos para problemas de conexão específicos.
+    fields:
+      always_use_derp:
+        description: >-
+          Enviar todo o tráfego pelos relays do Tailscale, para um provedor de
+          internet que perde UDP. É mais lento.
+        name: Usar sempre os relays (DERP)
+      force_noise_443:
+        description: >-
+          Alcançar o servidor de controle só pela porta 443, para conexões que
+          caem minutos depois de começar.
+        name: Alcançar o servidor de controle pela porta 443
+    name: Ajustes
+  userspace_networking:
+    description: >-
+      Rodar sem uma interface de rede neste host. Sua tailnet ainda alcança o
+      Home Assistant e as sub-redes acima, mas este host não alcança a tailnet,
+      e o MagicDNS não funciona nele.
+    name: Rede em espaço de usuário
+network:
+  41641/udp: >-
+    Tráfego do WireGuard e entre dispositivos. Enquanto estiver vazia, o
+    Tailscale escolhe uma porta livre.

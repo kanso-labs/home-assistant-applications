@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Whether the service answers, which s6-notifyoncheck asks until it does.
+set -euo pipefail
+
+{ read -r name && read -r address; } < /run/tailscale-share
+tailscale serve status --json \
+  | jq -e --arg name "${name}" --arg address "${address}" \
+    '[.Foreground // {} | .[].Web[$name].Handlers["/"].Proxy] | any(. == $address)' > /dev/null

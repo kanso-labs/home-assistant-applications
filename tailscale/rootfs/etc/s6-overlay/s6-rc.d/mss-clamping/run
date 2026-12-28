@@ -1,0 +1,16 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Keeps TCP segments within the tunnel's MTU
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+
+# https://tailscale.com/docs/features/site-to-site asks for it. It is on whether
+# or not a subnet is routed, so that turning that on later needs nothing here.
+if ! clamp_mss; then
+  log_error_with_banner "Could not keep TCP segments within the tunnel's MTU"
+fi

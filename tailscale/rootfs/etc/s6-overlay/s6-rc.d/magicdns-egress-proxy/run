@@ -1,0 +1,44 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Runs the DNS proxy that tailscaled asks
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+
+declare server domain
+declare -a options domains
+
+server=$(< /run/tailscale-home-assistant-dns)
+readarray -t domains < /run/tailscale-dns-domains
+
+options+=(--keep-in-foreground --log-facility=- --conf-file=/dev/null)
+options+=(--no-hosts --no-resolv --cache-size=0)
+options+=(--listen-address="${EGRESS_IPV4}" --bind-interfaces --port="$(egress_port)")
+# What the readiness check asks for.
+options+=('--host-record=readiness.egress.tailscale.app,127.0.0.1,::1,0')
+
+if [[ $(< /run/tailscale-dns-mode) == 'RESTRICTED' ]]; then
+  # MagicDNS answers only for the listed domains, so they never leave this way.
+  bashio::log.info "MagicDNS egress proxy: everything goes to ${server}${domains:+, except:}"
+  options+=("--server=${server}")
+  for domain in "${domains[@]}"; do
+    bashio::log.info "  ${domain}"
+    options+=("--server=/${domain}/")
+  done
+else
+  # MagicDNS answers for nearly everything. What tailscaled needs in order to
+  # get there still comes from Home Assistant's DNS server.
+  bashio::log.info "MagicDNS egress proxy: nothing goes to ${server}${domains:+, except:}"
+  options+=('--address=/#/')
+  for domain in "${domains[@]}"; do
+    bashio::log.info "  ${domain}"
+    options+=("--server=/${domain}/${server}")
+  done
+fi
+
+redirect_egress
+
+exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+  dnsmasq "${options[@]}"

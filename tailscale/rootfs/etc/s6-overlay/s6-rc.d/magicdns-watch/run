@@ -1,0 +1,37 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Restarts the DNS proxies when the tailnet's DNS settings change
+# ==============================================================================
+# tailscaled announces a change of this node on its bus, without saying what
+# changed, so each announcement is a reason to read the DNS settings again. The
+# first line on standard error says the subscription is up, and stands in for an
+# announcement, which covers a change made while this was starting.
+declare settings
+declare ready=false
+
+bashio::log.info "Watching the tailnet's DNS settings"
+tailscale debug watch-ipn \
+  2> >(
+    awk 'NR == 1 && index($0, "Connected.") == 1 { print "{\"SelfChange\":true}" } { print > "/dev/stderr"; fflush() }'
+  ) \
+  | jq --unbuffered -rcM 'select(.SelfChange != null) | ""' \
+  | while IFS= read -r; do
+    if ! settings=$(magicdns-settings test); then
+      # The health check counts this as being offline.
+      touch /run/tailscale-dns-unhealthy
+    else
+      rm -f /run/tailscale-dns-unhealthy
+      if [[ "${settings}" != 'unchanged' ]]; then
+        bashio::log.info "The tailnet's DNS settings have changed"
+        s6-svc -dwD /run/service/magicdns-ingress-proxy
+        s6-svc -ruwR /run/service/magicdns-egress-proxy
+        s6-svc -uwU /run/service/magicdns-ingress-proxy
+      fi
+    fi
+    if bashio::var.false "${ready}"; then
+      echo >&3
+      ready=true
+    fi
+  done

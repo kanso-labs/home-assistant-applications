@@ -1,0 +1,134 @@
+configuration:
+  accept_dns:
+    description: >-
+      Use the DNS settings of your tailnet, from the DNS page of the admin
+      console. Off, only the names of the tailnet's own devices resolve.
+    name: Accept DNS
+  accept_routes:
+    description: >-
+      Reach the subnets other devices of your tailnet route. A subnet this host
+      is on itself always stays on the local network.
+    name: Accept routes
+  advertise_connector:
+    description: >-
+      Offer this device as an app connector, so that the traffic of the
+      applications you choose leaves from its address.
+    name: Advertise as an app connector
+  advertise_exit_node:
+    description: >-
+      Offer this device as an exit node, so that others can send all their
+      internet traffic through your home. It has to be approved on the Machines
+      page of the admin console. It cannot be used together with an exit node.
+    name: Advertise as an exit node
+  advertise_routes:
+    description: >-
+      Subnets your other devices reach through this one, such as 192.168.1.0/24.
+      Each has to be approved on the Machines page of the admin console.
+    name: Advertise subnet routes
+  advertise_tags:
+    description: >-
+      Tags for this device, such as tag:homeassistant. Your tailnet's policy has
+      to define them, and Tailscale Services need one.
+    name: Advertise tags
+  exit_node:
+    description: >-
+      The Tailscale address of the exit node this host sends its internet
+      traffic through, or auto:any. It cannot be used while this device is an
+      exit node itself.
+    name: Use exit node
+  log_suppression:
+    description: >-
+      Leave out tailscaled's messages after the first 200. Turn it off while
+      looking into a problem.
+    name: Suppress the log
+  log_upload:
+    description: >-
+      Send Tailscale's own logs to log.tailscale.com. Some tailnet policies
+      require it.
+    name: Upload logs to Tailscale
+  login_server:
+    description: >-
+      The control server this device logs in to. Change it to use your own, such
+      as Headscale.
+    name: Login server
+  services:
+    description: >-
+      Tailscale Services this device offers, each under a name of its own, for
+      something running here or elsewhere on your network. This device needs a
+      tag, and has to be approved as a host on the Services page of the admin
+      console.
+    fields:
+      name:
+        description: The service's name, starting with svc, such as svc:music.
+        name: Name
+      path:
+        description: >-
+          The path it answers on, for http and https alone. The default is /.
+        name: Path
+      port:
+        description: The port it answers on.
+        name: Port
+      protocol:
+        description: >-
+          How it answers. https and tls-terminated-tcp need HTTPS certificates,
+          on the DNS page of the admin console.
+        name: Protocol
+      target:
+        description: >-
+          Where the requests go, with the port, such as http://127.0.0.1:8080,
+          or tcp://192.168.1.10:22 for the two TCP protocols.
+        name: Target
+    name: Services
+  share_homeassistant:
+    description: >-
+      Give Home Assistant an address with a valid certificate. serve offers it
+      to your tailnet, and funnel to the whole internet.
+    name: Share Home Assistant
+  share_on_port:
+    description: >-
+      The port of that address. Tailscale allows 443, 8443 and 10000.
+    name: Share on port
+  snat_subnet_routes:
+    description: >-
+      Have the subnets see traffic from the tailnet as coming from this host.
+      Turn it off only for site-to-site networking.
+    name: Source NAT for subnet routes
+  stateful_filtering:
+    description: >-
+      Forward to the subnets and the internet only packets that answer a
+      connection opened from there.
+    name: Stateful filtering
+  taildrive:
+    description: >-
+      The Home Assistant folders shared with your tailnet through Taildrive. The
+      tailnet's policy says who may read and who may write.
+    name: Taildrive shares
+  taildrop:
+    description: >-
+      Receive the files your other devices send with Taildrop, in the folder
+      /share/taildrop.
+    name: Taildrop
+  tweaks:
+    description: Ways around particular connection problems.
+    fields:
+      always_use_derp:
+        description: >-
+          Send all traffic through Tailscale's relays, for an internet provider
+          that loses UDP. It is slower.
+        name: Always use relays (DERP)
+      force_noise_443:
+        description: >-
+          Reach the control server over port 443 alone, for connections that
+          drop minutes after starting.
+        name: Reach the control server over port 443
+    name: Tweaks
+  userspace_networking:
+    description: >-
+      Run without a network interface on this host. Your tailnet still reaches
+      Home Assistant and the subnets above, but this host cannot reach the
+      tailnet, and MagicDNS does not work on it.
+    name: Userspace networking
+network:
+  41641/udp: >-
+    WireGuard and peer-to-peer traffic. While this is empty, Tailscale picks a
+    free port.

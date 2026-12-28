@@ -1,0 +1,82 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Runs the DNS proxy that Home Assistant's DNS server asks
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+
+declare ipv4 ipv6 server domain
+declare -a options domains
+
+ipv4=$(tailscale_ipv4)
+ipv6=$(tailscale_ipv6)
+if bashio::var.is_empty "${ipv4}" && bashio::var.is_empty "${ipv6}"; then
+  bashio::exit.nok "Tailscale has no address yet"
+fi
+echo "${ipv4}" > /run/tailscale-ipv4
+echo "${ipv6}" > /run/tailscale-ipv6
+
+readarray -t domains < /run/tailscale-dns-domains
+
+options+=(--keep-in-foreground --log-facility=- --conf-file=/dev/null)
+options+=(--no-hosts --no-resolv --cache-size=0)
+# On an interface that is not the loopback, this is what keeps dnsmasq to the
+# addresses it is given.
+options+=(--bind-dynamic --port="$(ingress_port)")
+# The group is what lets its queries through to MagicDNS, see redirect_magicdns.
+options+=(--user=root --group=tailscaled)
+# What the readiness check asks for.
+options+=('--host-record=readiness.ingress.tailscale.app,127.0.0.1,::1,0')
+
+server="${MAGICDNS_IPV6}"
+if bashio::var.has_value "${ipv4}"; then
+  server="${MAGICDNS_IPV4}"
+  options+=("--listen-address=${ipv4}")
+fi
+if bashio::var.has_value "${ipv6}"; then
+  options+=("--listen-address=${ipv6}")
+fi
+
+if [[ $(< /run/tailscale-dns-mode) == 'RESTRICTED' ]]; then
+  bashio::log.info "MagicDNS ingress proxy: nothing goes to ${server}${domains:+, except:}"
+  options+=('--address=/#/')
+  for domain in "${domains[@]}"; do
+    bashio::log.info "  ${domain}"
+    options+=("--server=/${domain}/${server}")
+  done
+else
+  bashio::log.info "MagicDNS ingress proxy: everything goes to ${server}${domains:+, except:}"
+  options+=("--server=${server}")
+  for domain in "${domains[@]}"; do
+    bashio::log.info "  ${domain}"
+    options+=("--server=/${domain}/")
+  done
+fi
+
+if bashio::var.has_value "${ipv4}"; then
+  redirect_magicdns ip "${ipv4}"
+  accept_magicdns_replies iptables "${MAGICDNS_IPV4}" sport
+elif ip -4 addr show dev hassio 2> /dev/null | grep 'inet ' > /dev/null; then
+  # In a tailnet with IPv6 alone, MagicDNS has no IPv4 address, and Home
+  # Assistant's DNS server may have nothing else. This host takes MagicDNS's
+  # IPv4 address on itself, and two socat pass what arrives there to the proxy.
+  if ! ip -4 route show table local "${MAGICDNS_IPV4}/32" | grep . > /dev/null; then
+    ip -4 route add local "${MAGICDNS_IPV4}/32" dev lo
+  fi
+  accept_magicdns_replies iptables "${MAGICDNS_IPV4}" sport
+  accept_magicdns_replies iptables "${MAGICDNS_IPV4}" dport
+  s6-svc -uwu /run/service/magicdns-ipv4-udp
+  s6-svc -uwu /run/service/magicdns-ipv4-tcp
+fi
+if bashio::var.has_value "${ipv6}"; then
+  redirect_magicdns ip6 "${ipv6}"
+  accept_magicdns_replies ip6tables "${MAGICDNS_IPV6}" sport
+fi
+release_magicdns
+
+exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+  dnsmasq "${options[@]}"

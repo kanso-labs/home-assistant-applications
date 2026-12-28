@@ -1,0 +1,59 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Runs tailscaled
+# ==============================================================================
+declare -a options
+declare port group suppress
+
+options+=(--state=/data/tailscaled.state)
+options+=(--statedir=/data/state)
+
+if bashio::config.false 'log_upload'; then
+  options+=(--no-logs-no-support)
+fi
+
+port=$(bashio::app.port '41641/udp')
+if bashio::var.has_value "${port}"; then
+  options+=("--port=${port}")
+fi
+
+if bashio::config.true 'userspace_networking'; then
+  options+=(--tun=userspace-networking)
+fi
+
+if bashio::config.true 'tweaks.always_use_derp'; then
+  export TS_DEBUG_ALWAYS_USE_DERP=true
+  bashio::log.notice 'always_use_derp is on, so all traffic goes through relay servers'
+fi
+
+if bashio::config.true 'tweaks.force_noise_443'; then
+  export TS_FORCE_NOISE_443=true
+  bashio::log.notice 'force_noise_443 is on, so Tailscale reaches its control server over port 443'
+fi
+
+# What tailscaled itself chooses with iptables in the image, stated here so that
+# it is a decision. Docker writes the same tables through iptables, and rules in
+# native nftables there make iptables refuse to list them. Every match and
+# target tailscaled uses is in Home Assistant OS, see DOCS.md.
+export TS_DEBUG_FIREWALL_MODE=iptables
+
+# Where the logs that log_upload sends wait, in memory rather than on the disk.
+export TS_LOGS_DIR=/run/tailscale-logs
+mkdir -p "${TS_LOGS_DIR}"
+
+# The group is what the firewall rules tell tailscaled's own DNS queries by. The
+# user stays root, which the interface, the routes and the firewall need.
+group=$(getent group tailscaled | cut -d : -f 3)
+
+bashio::log.info 'Starting tailscaled'
+if bashio::config.false 'log_suppression'; then
+  exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+    s6-setuidgid "0:${group}" tailscaled "${options[@]}"
+fi
+suppress='
+  NR <= 200 { print; fflush() }
+  NR == 201 { print "Further messages of tailscaled are suppressed. Turn off log_suppression to see them."; fflush() }'
+exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+  s6-setuidgid "0:${group}" tailscaled "${options[@]}" 2> >(awk "${suppress}")
