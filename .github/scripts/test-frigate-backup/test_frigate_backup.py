@@ -6,7 +6,8 @@ The image brings the rclone the application runs. Everything else is a
 stand-in: Frigate is a small HTTP server that serves a camera list and a
 fragmented MP4 shaped the way Frigate's clip endpoint writes one, Home
 Assistant is another that records what it is sent, and the remote is a local
-folder behind rclone's local backend. Nothing here reaches Google Drive, Home
+folder behind rclone's local backend. The image's ffmpeg is real too, and joins
+segments it made itself. Nothing here reaches Google Drive, Home
 Assistant or Frigate. The clock is passed in, so an hour can be crossed in a
 test without waiting for one.
 """
@@ -141,7 +142,7 @@ class FrigateHandler(Quiet):
             after = int(urllib.parse.parse_qs(query)['after'][0])
             hour = fb.floor_hour(dt.datetime.fromtimestamp(after, UTC))
             frigate.asked.append((camera, fb.hour_id(hour)))
-            seconds, _ = frigate.clip_for(camera, int(hour.timestamp()))
+            seconds, _ = frigate.clip_for(camera, int(hour.timestamp()), whole=True)
             tracked = seconds and (camera, fb.hour_id(hour)) not in frigate.untracked
             body = [{'id': f'{after}.0-abcdef', 'start_time': after}] if tracked else []
             return self.reply(200, json.dumps(body).encode())
@@ -162,7 +163,7 @@ class FrigateHandler(Quiet):
             seconds, size = frigate.clip_for(camera, start)
             if frigate.mode == 'short':
                 seconds = max(1, seconds // 10)
-            data = fragmented_mp4(seconds, size)
+            data = fragmented_mp4(seconds, size) if seconds else b''
             if camera in frigate.cut:
                 # Frigate streams the clip in chunks, and dies part way
                 # through one: the client sees an IncompleteRead.
@@ -194,13 +195,25 @@ class FakeFrigate(Server):
         self.asked = []
         super().__init__(FrigateHandler)
 
-    def clip_for(self, camera, start):
-        """As long, and about as big, as the segments the hour has on disk."""
-        hour = dt.datetime.fromtimestamp(start, UTC)
+    def sizes(self, camera, hour):
         folder = os.path.join(self.recordings, f'{hour:%Y-%m-%d}', f'{hour:%H}', camera)
-        names = os.listdir(folder) if os.path.isdir(folder) else []
-        size = sum(os.path.getsize(os.path.join(folder, n)) for n in names)
-        return fb.segment_seconds(names), size
+        names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+        return [(n, os.path.getsize(os.path.join(folder, n))) for n in names]
+
+    def clip_for(self, camera, start, whole=False):
+        """As long, and about as big, as the segments the hour has on disk, up
+        to the first empty one unless `whole`, where Frigate's ffmpeg stops."""
+        hour = dt.datetime.fromtimestamp(start, UTC)
+        held = self.sizes(camera, hour)
+        if not whole:
+            # The last segment of the hour before is in the clip too, as when
+            # it runs into this one.
+            before = self.sizes(camera, hour - dt.timedelta(hours=1))
+            if before and not before[-1][1]:
+                return 0, 0
+            empty = [n for n, (_, size) in enumerate(held) if not size]
+            held = held[: empty[0]] if empty else held
+        return fb.segment_seconds([n for n, _ in held]), sum(size for _, size in held)
 
 
 class SupervisorHandler(Quiet):
@@ -3227,6 +3240,199 @@ class Backfill(BackupTest):
             self.assertTrue(os.path.exists(self.remote('front_door', *parts)), parts)
 
 
+class EmptySegments(BackupTest):
+    """Frigate or the host stopping abruptly leaves segments of 0 bytes, which
+    Frigate's clip ends at."""
+
+    THIRTEEN = at('2026-12-06T13:00:00')
+    KEY = 'front_door 2026-12-06T13'
+
+    @classmethod
+    def setUpClass(cls):
+        """One real segment, as Frigate records one."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'segment.mp4')
+            subprocess.run(
+                [
+                    'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=10',
+                    '-t', '10', '-c:v', 'libx264', '-g', '10', '-pix_fmt', 'yuv420p', path,
+                ],
+                check=True,
+            )
+            with open(path, 'rb') as file:
+                cls.real = file.read()
+
+    def recorded(self, hour, count, empty=(), camera='front_door'):
+        """`count` segments from the start of an hour, those whose place is in
+        `empty` holding nothing."""
+        for i in range(count):
+            when = hour + dt.timedelta(seconds=10 * i)
+            path = self.segment(when, camera, size=0)
+            if i not in empty:
+                with open(path, 'wb') as file:
+                    file.write(self.real)
+                stamp = (when + dt.timedelta(seconds=10)).timestamp()
+                os.utime(path, (stamp, stamp))
+
+    def seconds(self, path):
+        parser = fb.Mp4Duration()
+        with open(path, 'rb') as file:
+            parser.feed(file.read())
+        return parser.seconds()
+
+    def left_by_0_4_1(self, why=fb.GAVE_UP):
+        """The hour as version 0.4.1 left it: its segments in the remote, the
+        empty ones too, given up on."""
+        for name, size in self.frigate.sizes('front_door', self.THIRTEEN):
+            self.place(
+                'segments', '2026-12-06', '13', 'front_door', name,
+                body=self.real if size else b'',
+            )
+        with open(os.path.join(self.data, 'state.json'), 'w', encoding='utf-8') as file:
+            json.dump(
+                {
+                    'cursor': '2026-12-08T09',
+                    'hours': {},
+                    'video_trouble': {self.KEY: why},
+                    'videos_notified': True,
+                },
+                file,
+            )
+
+    def test_an_hour_with_empty_segments_gets_a_video_of_the_rest(self):
+        self.recorded(self.THIRTEEN, 30, empty=(10, 11, 12, 20))
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:30:00')), [])
+        # The empty ones do not go up.
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 26)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 260, delta=3)
+        self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+        # Made here, not by Frigate, whose clip would have stopped at 100 s.
+        self.assertEqual(self.frigate.requests, [])
+        self.assertIn('joined here from the 26 that hold footage', self.output.getvalue())
+
+    def test_an_hour_without_empty_segments_is_still_frigates_clip(self):
+        self.recorded(self.THIRTEEN, 12)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertEqual(len(self.frigate.requests), 1)
+        self.assertNotIn('joined here', self.output.getvalue())
+
+    def test_an_empty_segment_at_the_end_of_the_hour_before(self):
+        # Frigate's clip of 13:00 starts with it, and is empty.
+        self.segment(at('2026-12-06T12:59:55'), size=0)
+        self.recorded(self.THIRTEEN, 12)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 120, delta=2)
+        self.assertEqual(self.frigate.requests, [])
+
+    def test_an_hour_of_nothing_but_empty_segments_is_no_footage(self):
+        self.recorded(self.THIRTEEN, 3, empty=(0, 1, 2))
+        for now in ('2026-12-06T13:30:00', '2026-12-06T14:10:00'):
+            self.assertEqual(self.backup().run_cycle(at(now)), [])
+        self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+        self.assertEqual(self.state()['hours'], {})
+        self.assertEqual(self.sensor()['attributes']['newest_segment'], {})
+
+    def test_empty_segments_already_in_the_remote_do_not_count(self):
+        # Copied by 0.4.1 while the hour was open.
+        self.recorded(self.THIRTEEN, 12, empty=(5,))
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        self.place('segments', '2026-12-06', '13', 'front_door', '00.50.mp4', body=b'')
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 110, delta=2)
+        self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+
+    def test_a_segment_that_cannot_be_read_costs_no_segments(self):
+        # Not empty, but no video either, and the last, so that what comes
+        # before it is long and big enough to pass the checks.
+        self.recorded(self.THIRTEEN, 30, empty=(10,))
+        self.segment(self.THIRTEEN + dt.timedelta(seconds=300), size=100)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        errors = self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('ffmpeg could not join the segments', errors[0])
+        self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
+        self.assertFalse(os.path.exists(self.video(self.THIRTEEN) + fb.PARTIAL))
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 30)
+
+    def test_without_ffmpeg_the_segments_are_kept(self):
+        self.environ['FRIGATE_BACKUP_FFMPEG'] = os.path.join(self.root, 'missing')
+        self.recorded(self.THIRTEEN, 12, empty=(5,))
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        errors = self.backup().run_cycle(at('2026-12-06T14:10:00'))
+        self.assertIn('Could not run ffmpeg', errors[0])
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 11)
+
+    def test_a_backfilled_hour_with_empty_segments(self):
+        nine, ten = at('2026-12-06T09:00:00'), at('2026-12-06T10:00:00')
+        self.recorded(nine, 12, empty=(4, 5))
+        # Nothing but empty ones, so there is no hour to back up.
+        self.recorded(ten, 2, empty=(0, 1))
+        self.assertEqual(self.backup(backfill=True).run_cycle(at('2026-12-06T13:05:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(nine)), 100, delta=2)
+        progress = self.state()['backfill']
+        self.assertEqual((progress['status'], progress['done']), ('finished', 1))
+        self.assertEqual(progress['skipped'], {})
+
+    def test_an_hour_given_up_on_before_the_update_is_tried_again(self):
+        self.recorded(self.THIRTEEN, 30, empty=(10, 11))
+        self.left_by_0_4_1()
+        self.assertEqual(self.backup().run_cycle(at('2026-12-08T10:05:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 280, delta=3)
+        self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+        state = self.state()
+        self.assertEqual((state['video_trouble'], state['rejoin']), ({}, {}))
+        # The live backup's place is untouched.
+        self.assertEqual(state['cursor'], '2026-12-08T09')
+        dismissed = self.supervisor.posts('/core/api/services/persistent_notification/dismiss')
+        self.assertEqual(dismissed, [{'notification_id': fb.VIDEO_NOTIFICATION_ID}])
+
+    def test_a_stop_during_that_try_picks_up_from_there(self):
+        self.recorded(self.THIRTEEN, 12, empty=(5,))
+        # An hour since, whose video was made long ago.
+        self.recorded(at('2026-12-06T15:00:00'), 3)
+        self.left_by_0_4_1()
+        backup = self.backup()
+
+        def stream_clip(*args, **kwargs):
+            backup.stopping = True
+            raise fb.Stopped()
+
+        backup.stream_clip = stream_clip
+        backup.run_cycle(at('2026-12-08T10:05:00'))
+        self.assertEqual(self.backup().run_cycle(at('2026-12-08T10:07:00')), [])
+        self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+        self.assertFalse(os.path.exists(self.video(at('2026-12-06T15:00:00'))))
+
+    def test_an_hour_frigate_thinned_since_is_left_alone(self):
+        self.recorded(self.THIRTEEN, 30, empty=(10,))
+        self.left_by_0_4_1()
+        os.unlink(os.path.join(self.recordings, '2026-12-06', '13', 'front_door', '00.30.mp4'))
+        self.assertEqual(self.backup().run_cycle(at('2026-12-08T10:05:00')), [])
+        self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 30)
+        self.assertEqual(self.state()['video_trouble'], {self.KEY: fb.GAVE_UP})
+        self.assertEqual(self.state()['rejoin'], {})
+
+    def test_that_try_ends_after_three_failures(self):
+        self.recorded(self.THIRTEEN, 12, empty=(5,))
+        self.left_by_0_4_1()
+        self.environ['FRIGATE_BACKUP_FFMPEG'] = os.path.join(self.root, 'missing')
+        errors = [
+            len(self.backup().run_cycle(at(f'2026-12-08T10:0{minute}:00'))) for minute in range(1, 6)
+        ]
+        self.assertEqual(errors, [1, 1, 1, 0, 0])
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 12)
+        self.assertEqual(self.state()['video_trouble'], {self.KEY: fb.GAVE_UP})
+
+    def test_an_hour_given_up_on_for_another_reason_is_not_tried(self):
+        self.recorded(self.THIRTEEN, 12)
+        self.left_by_0_4_1()
+        self.assertEqual(self.backup().run_cycle(at('2026-12-08T10:05:00')), [])
+        self.assertEqual(self.frigate.requests, [])
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 12)
+
+
 class Pieces(unittest.TestCase):
     def test_duration_of_a_fragmented_mp4_fed_in_odd_pieces(self):
         for durations_in_trun in (False, True):
@@ -3254,6 +3460,19 @@ class Pieces(unittest.TestCase):
         self.assertEqual(fb.segment_seconds(names), 120)
         # A camera off for ten minutes in between counts as one segment.
         self.assertEqual(fb.segment_seconds(['00.00.mp4', '00.10.mp4', '10.10.mp4']), 30)
+
+    def test_empty_segments_hold_no_seconds(self):
+        def names(*starts):
+            return [f'{s // 60:02}.{s % 60:02}.mp4' for s in starts]
+
+        # Every other one empty: half the time is footage.
+        self.assertEqual(
+            fb.segment_seconds(names(*range(0, 600, 20)), names(*range(10, 600, 20))), 300
+        )
+        # The last one, and the first, empty.
+        self.assertEqual(fb.segment_seconds(names(0, 10), names(20)), 20)
+        self.assertEqual(fb.segment_seconds(names(10, 20), names(0)), 20)
+        self.assertEqual(fb.segment_seconds([], names(0, 10)), 0)
 
     def test_join(self):
         self.assertEqual(fb.join('gdrive:Frigate', 'a', 'b'), 'gdrive:Frigate/a/b')
