@@ -10,7 +10,9 @@ Every cycle, a few minutes apart, this:
    only then deletes that hour's segments from the remote, copying the open
    hours' new segments again between one video and the next. Frigate's clip
    stops at the first empty segment, so an hour with one is joined here, by
-   ffmpeg, from the segments on Frigate's disk that hold anything;
+   ffmpeg, from the segments on Frigate's disk that hold anything. So is one
+   with a stretch that a camera recording all the time has nothing of, which
+   shows as a card that says so, and keeps the video on the clock;
 3. once a day, deletes through the remote's trash the videos and segments of
    its own layout that are past the retention, judged by the dates in their
    names and counted back from the newest hour the remote holds;
@@ -30,6 +32,7 @@ rclone.conf: every message passes through the Redactor first.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import http.client
 import json
@@ -68,6 +71,21 @@ RETRY_MAX = dt.timedelta(minutes=60)
 # How long footage has to keep failing to reach the remote before Home
 # Assistant is told.
 NOTIFY_AFTER = dt.timedelta(minutes=30)
+# A gap in the recordings of a camera that Frigate records continuously shows as
+# a card when it is longer than this many seconds. Segments are named to the
+# second, so one that starts where the last one ended can seem up to a second
+# late, and one lost segment is a gap of 10.
+CARD_LEAST = 5
+# A card's picture never changes, so one frame a second is enough, and one that
+# stands alone every so many lets a player start anywhere near.
+CARD_KEYFRAMES = 10
+# How long the video of an hour waits, when it would have a card, for Frigate to
+# answer and for its segments to stop arriving. After that it is made without
+# cards. It counts from when this application first finds the gap, not from the
+# end of the hour, which an outage can put days back.
+CARD_WAIT = dt.timedelta(hours=6)
+# How long a card can take to make before it is left out.
+CARD_TIMEOUT = 600
 # How long a camera Frigate records continuously can go without a new segment
 # before the recordings themselves count as having stopped.
 STALE_AFTER = dt.timedelta(minutes=30)
@@ -123,7 +141,8 @@ REJOIN_ATTEMPTS = 3
 # Why a backfilled hour was skipped, in the order the notification names them.
 # NOTIFICATIONS says each in words.
 BACKFILL_SKIPS = ('in_remote', 'deleted', 'expired', 'unselected')
-# The notifications, in each language they are written in. Home Assistant shows
+# The notifications, and the text of a card, in each language they are written
+# in. Home Assistant shows
 # a persistent notification exactly as it was sent, so they are written in the
 # language Home Assistant is set to, and in English for any other. The log stays
 # in English. Each language has every key the English has, and adding one is
@@ -132,13 +151,14 @@ BACKFILL_SKIPS = ('in_remote', 'deleted', 'expired', 'unselected')
 # A text that carries a count has a whole sentence for each form, 'one' for a
 # count of 1 and 'other' for any other, since the words around a count change
 # with it. PLURAL_BY names the count a text's form follows; a text with two
-# counts has a form for each pair. 'date', 'time' and 'minutes' are strftime
-# formats for the dates and times the notifications name.
+# counts has a form for each pair. 'date', 'time', 'minutes' and 'seconds' are
+# strftime formats for the dates and times they name.
 NOTIFICATIONS = {
     'en': {
         'date': '%Y-%m-%d',
         'time': '%H:00',
         'minutes': '%H:%M',
+        'seconds': '%H:%M:%S',
         'when': '{date} {time}',
         'utc': '{time} UTC',
         'failing_title': 'Frigate Backup is failing',
@@ -237,11 +257,14 @@ NOTIFICATIONS = {
             ),
         },
         'backfill_none_failed': 'None failed.',
+        'card': 'Missing footage',
+        'card_when': '{start}–{end}',
     },
     'pt-BR': {
         'date': '%d/%m/%Y',
         'time': '%Hh',
         'minutes': '%H:%M',
+        'seconds': '%H:%M:%S',
         'when': '{date} às {time}',
         'utc': '{time} UTC',
         'failing_title': 'O Frigate Backup está falhando',
@@ -341,6 +364,8 @@ NOTIFICATIONS = {
             ),
         },
         'backfill_none_failed': 'Nenhuma falhou.',
+        'card': 'Sem gravação',
+        'card_when': '{start}–{end}',
     },
 }
 # The count each text with forms follows, when it is not `count`.
@@ -385,6 +410,11 @@ def ended(code):
 
 class BackupError(Exception):
     """A step failed in a way the next cycle may get past."""
+
+
+class Unfit(BackupError):
+    """The video itself is not what it should be, whatever became of the
+    upload, so one made in another way may be."""
 
 
 class Stopped(Exception):
@@ -842,15 +872,22 @@ def records_continuously(camera):
     alert or a detection in them, can rightly write none for hours, so only one
     that keeps them all is expected to write one every few seconds.
     """
+    return continuous_days(camera) > 0
+
+
+def continuous_days(camera):
+    """For how many days Frigate keeps every segment of a camera, 0 for one it
+    does not record continuously. Older ones it may keep in part, such as those
+    with motion."""
     if not isinstance(camera, dict) or camera.get('enabled', True) is False:
-        return False
+        return 0
     record = camera.get('record') or {}
     if not record.get('enabled'):
-        return False
+        return 0
     try:
-        return float((record.get('continuous') or {}).get('days') or 0) > 0
+        return max(0, float((record.get('continuous') or {}).get('days') or 0))
     except (TypeError, ValueError):
-        return False
+        return 0
 
 
 # --------------------------------------------------------------------------
@@ -867,9 +904,16 @@ class Piece(typing.NamedTuple):
     video: float
     # Where in the file to start, in seconds.
     inpoint: int = 0
+    # How far into the hour it starts, in seconds.
+    start: int = 0
+    # The codec of a card, which is no footage.
+    card: str = ''
+    # Where in the file to stop, in seconds, or None for its end. `seconds` is
+    # then the same.
+    outpoint: float | None = None
 
     @classmethod
-    def of(cls, path, inpoint=0):
+    def of(cls, path, inpoint=0, start=0):
         """The piece a segment on disk is, or None when it cannot be read."""
         try:
             parser = Mp4Duration().read(path)
@@ -880,7 +924,16 @@ class Piece(typing.NamedTuple):
             return None
         duration, timescale = parser.movie or (0, 0)
         seconds = duration / timescale if duration and timescale else video
-        return cls(path, seconds, video, inpoint)
+        return cls(path, seconds, video, inpoint, start)
+
+    @property
+    def length(self):
+        """How long it lasts in the video."""
+        return self.seconds - self.inpoint
+
+    def cut(self, seconds):
+        """Its first seconds alone."""
+        return self._replace(seconds=seconds, video=seconds, inpoint=0, outpoint=seconds)
 
 
 def joined_seconds(pieces):
@@ -888,12 +941,42 @@ def joined_seconds(pieces):
     it can be told apart from one with a piece missing.
 
     ffmpeg starts each piece where the one before it ends, so the length is
-    known to within a frame or two, and half the shortest piece is a wide
-    margin that still shows any one that was skipped.
+    known to within a frame or two, and half the shortest segment is a wide
+    margin that still shows any one that was skipped. The cards count in the
+    length and not in the margin, so none makes up for footage that is missing.
     """
-    lengths = [piece.seconds - piece.inpoint for piece in pieces[:-1]]
+    lengths = [piece.length for piece in pieces[:-1]]
     lengths.append(min(pieces[-1].video, pieces[-1].seconds) - pieces[-1].inpoint)
-    return sum(lengths), max(0.5, min(lengths) / 2)
+    footage = [length for length, piece in zip(lengths, pieces) if not piece.card]
+    return sum(lengths), max(0.5, min(footage) / 2)
+
+
+def missing_stretches(pieces, whole=True):
+    """The stretches of an hour, as (start, end) in seconds, longer than
+    CARD_LEAST that none of its pieces covers.
+
+    `whole` is False when the last segment of the hour before may have run into
+    this one with footage that is not here. The first seconds, as many as that
+    can be, are then in no gap.
+    """
+    found = []
+    covered = 0 if whole else min(20, pieces[0].start)
+    for piece in pieces:
+        if piece.start - covered > CARD_LEAST:
+            found.append((round(covered), piece.start))
+        covered = max(covered, piece.start + piece.length)
+    if 3600 - covered > CARD_LEAST:
+        found.append((round(covered), 3600))
+    return found
+
+
+def fraction(text, default=None):
+    """A pair such as 1:1 or 1/90000 of ffprobe's, as two whole numbers, or
+    `default` when it is not one or has a 0."""
+    match = re.fullmatch(r'(\d+)[:/](\d+)', str(text))
+    if not match or not int(match[1]) or not int(match[2]):
+        return default
+    return int(match[1]), int(match[2])
 
 
 class JoinedSegments:
@@ -914,12 +997,18 @@ class JoinedSegments:
 
     def __init__(self, ffmpeg, pieces):
         self.errors = tempfile.TemporaryFile()
+        # A card has parameter sets of its own. For H.264 ffmpeg writes each
+        # file's into the stream, before each keyframe. For H.265 it has to be
+        # asked to, or the footage after a card would be read with the card's.
+        parameters = (
+            ['-bsf:v', 'hevc_mp4toannexb'] if any(p.card == 'hevc' for p in pieces) else []
+        )
         try:
             self.process = subprocess.Popen(
                 [
                     ffmpeg, '-hide_banner', '-nostats', '-v', 'error',
                     '-protocol_whitelist', 'pipe,file', '-f', 'concat', '-safe', '0',
-                    '-i', 'pipe:0', '-c', 'copy',
+                    '-i', 'pipe:0', '-c', 'copy', *parameters,
                     '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1',
                 ],
                 stdin=subprocess.PIPE,
@@ -931,9 +1020,11 @@ class JoinedSegments:
             raise
         # A path in a list read from a pipe is taken as relative to the pipe,
         # unless it names its protocol.
-        listing = ''.join(
-            "file 'file:{}'\n".format(piece.path.replace("'", "'\\''"))
+        listing = self.header(pieces) + ''.join(
+            self._file(piece)
             + (f'inpoint {piece.inpoint}\n' if piece.inpoint else '')
+            + (f'outpoint {piece.outpoint:.3f}\n' if piece.outpoint else '')
+            + (f'duration {piece.seconds:.3f}\n' if piece.card or piece.outpoint else '')
             for piece in pieces
         )
         try:
@@ -942,6 +1033,26 @@ class JoinedSegments:
         except OSError:
             # ffmpeg is gone already, and read says why.
             pass
+
+    @staticmethod
+    def _file(piece):
+        return "file 'file:{}'\n".format(piece.path.replace("'", "'\\''"))
+
+    @classmethod
+    def header(cls, pieces):
+        """What goes before the pieces in the list, for a video that starts
+        with a card.
+
+        The video's header is the first file's, and footage that carries no
+        parameter sets of its own is read with the ones there. So the first
+        file is always footage: a segment that stops before its first frame,
+        and gives its header and nothing else.
+        """
+        footage = next((piece for piece in pieces if not piece.card), None)
+        if not pieces[0].card or footage is None:
+            return ''
+        # Its first frames can come before 0, by as much as B-frames reorder.
+        return cls._file(footage) + 'outpoint -60\nduration 0\n'
 
     def __enter__(self):
         return self
@@ -964,7 +1075,7 @@ class JoinedSegments:
                 if line.strip() and not self.HARMLESS.search(line)
             )
             if code != 0 or output:
-                raise BackupError(
+                raise Unfit(
                     f'ffmpeg could not join the segments: it {ended(code)}: '
                     + Backup._tail(output)
                 )
@@ -1004,6 +1115,10 @@ class Settings:
         )
         self.rclone = environ.get('FRIGATE_BACKUP_RCLONE', 'rclone')
         self.ffmpeg = environ.get('FRIGATE_BACKUP_FFMPEG', 'ffmpeg')
+        self.ffprobe = environ.get('FRIGATE_BACKUP_FFPROBE', 'ffprobe')
+        self.font = environ.get(
+            'FRIGATE_BACKUP_FONT', '/usr/share/fonts/cantarell/Cantarell-VF.otf'
+        )
         self.supervisor = environ.get(
             'FRIGATE_BACKUP_SUPERVISOR', 'http://supervisor'
         ).rstrip('/')
@@ -1029,6 +1144,9 @@ class Backup:
         # until it is asked for.
         self._config = False
         self.frigate_cameras = None
+        # For how many days Frigate keeps every segment of each camera it
+        # records continuously, as of the last time it answered.
+        self.continuous = {}
         self.heartbeat = os.environ.get(
             'FRIGATE_BACKUP_HEARTBEAT', '/tmp/frigate-backup-heartbeat'
         )
@@ -1293,6 +1411,7 @@ class Backup:
                 config = json.loads(response.read())
             configs = config.get('cameras') or {}
             cameras = sorted(configs.keys())
+            continuous = {c: continuous_days(configs[c]) for c in cameras}
             recording = {c for c in cameras if records_continuously(configs[c])}
         except (OSError, ValueError, AttributeError, http.client.HTTPException) as error:
             if isinstance(error, urllib.error.HTTPError):
@@ -1312,6 +1431,7 @@ class Backup:
             if unknown:
                 self.log.warning(f'Frigate has no camera called {", ".join(unknown)}')
         self.frigate_cameras = cameras
+        self.continuous = {c: days for c, days in continuous.items() if days}
         # Since when each camera has been recording continuously, as far as
         # this application has seen. Kept in the state, so that a Frigate that
         # stops answering is still held to the cameras it last reported.
@@ -1349,6 +1469,19 @@ class Backup:
         if not isinstance(recordings, list):
             return None
         return bool(recordings)
+
+    def frigate_uptime(self):
+        """How long Frigate has been running, or None when it does not say."""
+        url = f'{self.settings.frigate_url}/api/stats'
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return dt.timedelta(seconds=json.loads(response.read())['service']['uptime'])
+        except (
+            OSError, ValueError, TypeError, KeyError, OverflowError, http.client.HTTPException
+        ) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
+            return None
 
     def selected(self, camera):
         if camera == RESERVED_CAMERA:
@@ -1585,7 +1718,12 @@ class Backup:
                 'video of the whole hour can be made here. Its segments are kept.'
             )
         folder = self.local_dir(hour, camera)
-        pieces = {name: Piece.of(os.path.join(folder, name)) for name in sorted(held)}
+        pieces = {
+            name: Piece.of(
+                os.path.join(folder, name), start=int(name[:2]) * 60 + int(name[3:5])
+            )
+            for name in sorted(held)
+        }
         unread = [name for name, piece in pieces.items() if piece is None]
         if unread:
             raise BackupError(
@@ -1607,12 +1745,374 @@ class Backup:
                 found.insert(0, piece)
         return found
 
+    def expects_footage(self, hour, camera, now):
+        """Whether Frigate should have every second of an hour.
+
+        A camera that keeps only the segments with motion has gaps by design,
+        and naming each one missing footage would be a false alarm, and would
+        turn a video of minutes into an hour of black. So has the oldest hour
+        of any camera, once Frigate has begun to delete from it or from the one
+        before.
+        """
+        days = self.continuous.get(camera)
+        if days is None:
+            # Only while Frigate has not answered since this process started.
+            return self.frigate_cameras is None and camera in self.state.get(
+                'recording_since', {}
+            )
+        try:
+            return hour >= now - dt.timedelta(days=days) + 2 * HOUR
+        except OverflowError:
+            return True
+
+    def gaps(self, hour, camera, now, pieces):
+        """The stretches of an hour to show as cards, from its pieces."""
+        if not pieces or not self.expects_footage(hour, camera, now):
+            return []
+        return missing_stretches(pieces, self.knows_hour_before(hour, camera, now))
+
+    def knows_hour_before(self, hour, camera, now):
+        """Whether whatever the hour before has of this one is among its
+        pieces: its last segment can be read, or never held anything.
+
+        One that a power cut emptied after it was copied is in the remote.
+        """
+        before = self._finished(hour - HOUR, camera, now)
+        if not before:
+            return True
+        name = max(before)
+        if before[name][0]:
+            path = os.path.join(self.local_dir(hour - HOUR, camera), name)
+            return Piece.of(path) is not None
+        try:
+            return not self.list_remote(self.segments_path(hour - HOUR, camera)).get(name)
+        except BackupError:
+            return False
+
+    def unsettled(self, hour, camera, now):
+        """Why footage of an hour may still arrive, or None.
+
+        Frigate keeps a segment in memory until it has decided to keep it, and
+        moves it to its place late when it is busy or has just started. Its
+        file is then new, however old its name.
+        """
+        newest = None
+        try:
+            for entry in os.scandir(self.local_dir(hour, camera)):
+                stamp = entry.stat().st_mtime
+                newest = stamp if newest is None else max(newest, stamp)
+        except FileNotFoundError:
+            pass
+        if newest is not None and now.timestamp() - newest < SETTLE.total_seconds():
+            return 'segments of it are still arriving'
+        uptime = self.frigate_uptime()
+        if uptime is None:
+            return 'Frigate is not answering'
+        if uptime < SETTLE:
+            return 'Frigate has only just started'
+        return None
+
+    def waits_for_footage(self, hour, camera, reference, now):
+        """Why the video of an hour with a gap waits for a later cycle, or
+        None. An hour without one never does."""
+        if not self.expects_footage(hour, camera, now):
+            return None
+        held = {n: size for n, (size, _) in self.local_segments(hour, camera, now).items()}
+        try:
+            pieces = self.pieces(hour, camera, reference, held, now)
+        except BackupError:
+            return None
+        if not self.gaps(hour, camera, now, pieces):
+            return None
+        return self.unsettled(hour, camera, now)
+
+    def add_cards(self, hour, camera, reference, held, pieces, zone, now, stack, between=None):
+        """The pieces of an hour's video with a card for each gap, or None when
+        the hour has none or none could be made.
+
+        `pieces` is what the video is joined from without them, or None when it
+        would be Frigate's clip. A card is as long as it takes for the footage
+        after it to start at its own time, so that the video keeps the clock.
+        `stack` closes the folder they are in once the video is made. `between`
+        is called after each card, as many of them can take minutes.
+        """
+        if not self.expects_footage(hour, camera, now):
+            return None
+        key = f'{camera} {hour_id(hour)}'
+        try:
+            pieces = pieces or self.pieces(hour, camera, reference, held, now)
+        except BackupError as error:
+            self.log.debug(f'No gap of {key} is looked for: {error}')
+            return None
+        gaps = self.gaps(hour, camera, now, pieces)
+        if not gaps:
+            return None
+        unsettled = self.unsettled(hour, camera, now)
+        if unsettled:
+            self.log.warning(f'The gaps of {key} are left out of its video, as {unsettled}')
+            return None
+        folder = stack.enter_context(
+            tempfile.TemporaryDirectory(prefix='cards-', ignore_cleanup_errors=True)
+        )
+        found = []
+        # Where in the hour the video has got to.
+        position = min(gaps[0][0], pieces[0].start)
+        left = list(pieces)
+        for number, (start, end) in enumerate(gaps):
+            while left and left[0].start < end:
+                position += left[0].length
+                found.append(left.pop(0))
+            if end - position < 1:
+                # The footage before it ran on past its own time.
+                continue
+            near = found[-1] if found and not found[-1].card else (left or pieces)[0]
+            path = os.path.join(folder, f'{number}.mp4')
+            try:
+                codec = self.make_card(
+                    pieces[0], near, path, end - position, self.card_text(hour, start, end, zone)
+                )
+                card = Piece(path, end - position, end - position, start=start, card=codec)
+                if left:
+                    self.check_card(pieces[0] if found else None, card, left[0])
+            except Stopped:
+                raise
+            except Exception as error:  # noqa: BLE001 - a full disk, for one
+                self.log.warning(
+                    f'The gap of {key} from {start} s to {end} s is left out of its video, as '
+                    f'no card could be made for it: {error}'
+                )
+            else:
+                found.append(card)
+                position = end
+            self.beat()
+            if between:
+                between()
+        if not any(piece.card for piece in found):
+            return None
+        cards = [piece for piece in found if piece.card]
+        self.log.info(
+            f'{key} has {len(cards)} gap(s) without footage, {sum(c.seconds for c in cards):.0f} s '
+            'in all, so its video is joined here, with a card for each'
+        )
+        return found + left
+
+    def card_text(self, hour, start, end, zone):
+        """The two lines of a card: what it is, and when, in Home Assistant's
+        time zone, to the second when minutes would not tell its ends apart."""
+        ends = [(hour + dt.timedelta(seconds=s)).astimezone(zone) for s in (start, end)]
+        texts = NOTIFICATIONS[self.language()]
+        key = 'minutes' if end - start >= 60 else 'seconds'
+        first, last = (moment.strftime(texts[key]) for moment in ends)
+        return self.text('card'), self.text('card_when', start=first, end=last)
+
+    def run_tool(self, *command):
+        """Runs ffmpeg or ffprobe and returns what it wrote."""
+        self._check_stop()
+        try:
+            process = self._start(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors='replace',
+            )
+        except OSError as error:
+            raise BackupError(f'Could not run {command[0]}: {error!r}')
+        try:
+            stdout, stderr = process.communicate(timeout=CARD_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            self._kill(process)
+            process.communicate()
+            raise BackupError(f'{command[0]} took over {CARD_TIMEOUT} s')
+        finally:
+            self.child = None
+        if process.returncode != 0:
+            self._check_stop()
+            raise BackupError(
+                f'{command[0]} {ended(process.returncode)}: {self._tail(stderr)}'
+            )
+        return stdout
+
+    def probe(self, path):
+        """What ffprobe says of each stream of a file, in order."""
+        output = self.run_tool(
+            self.settings.ffprobe, '-v', 'error', '-show_streams', '-of', 'json', path
+        )
+        try:
+            return json.loads(output)['streams']
+        except (ValueError, KeyError) as error:
+            raise BackupError(f'ffprobe gave no streams of {path}: {error!r}')
+
+    def make_card(self, first, near, path, seconds, lines):
+        """Writes a card that can be joined to an hour's footage without
+        re-encoding it, and returns its codec.
+
+        Joined files share the first one's streams, so the card has the same
+        ones, in the same order and time base, and the picture and sound of the
+        segment next to it. ffmpeg reads parameter sets of its own from each
+        file; see JoinedSegments. Anything that cannot be matched raises
+        BackupError.
+
+        The picture is encoded once, for a few seconds, and then repeated, so a
+        long gap costs no more than a short one.
+        """
+        streams = self.probe(near.path)
+        kinds = [stream.get('codec_type') for stream in streams]
+        if sorted(kinds) not in (['video'], ['audio', 'video']):
+            raise BackupError(f'its segments hold {", ".join(map(str, kinds)) or "nothing"}')
+        start = self.probe(first.path)
+        shared = ('codec_type', 'codec_name', 'time_base')
+        if [[s.get(k) for k in shared] for s in start] != [
+            [s.get(k) for k in shared] for s in streams
+        ]:
+            raise BackupError('its segments are not all alike')
+        video = streams[kinds.index('video')]
+        audio = streams[kinds.index('audio')] if 'audio' in kinds else None
+        base = fraction(video.get('time_base'))
+        if base is None or base[0] != 1:
+            raise BackupError(f'its time base is {video.get("time_base")}')
+        codec, profile = video.get('codec_name'), video.get('profile')
+        if codec == 'h264':
+            names = {
+                'Baseline': 'baseline', 'Constrained Baseline': 'baseline', 'Main': 'main',
+                'High': 'high', 'High 10': 'high10',
+            }
+            # The number its parameter sets go by is one no camera is likely to
+            # use, so that they never replace the footage's.
+            encoder = [
+                '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
+                '-x264-params', f'sps-id=31:keyint={CARD_KEYFRAMES}:scenecut=0',
+            ]
+            level = int(video.get('level') or 0)
+            if level >= 10:
+                encoder += ['-level', f'{level // 10}.{level % 10}']
+        elif codec == 'hevc':
+            if start[kinds.index('video')].get('codec_tag_string') == 'hvc1':
+                # As Frigate records with apple_compatibility. A file marked so
+                # has one set of parameters for all of it, the footage's, and
+                # ffmpeg takes any other out.
+                raise BackupError('its video is H.265 marked hvc1, which has room for no other')
+            names = {'Main': 'main', 'Main 10': 'main10'}
+            encoder = [
+                '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params',
+                f'log-level=error:repeat-headers=1:keyint={CARD_KEYFRAMES}'
+                f':min-keyint={CARD_KEYFRAMES}:scenecut=0:bframes=0:rc-lookahead=0:ref=1'
+                ':pools=none:frame-threads=1',
+            ]
+        else:
+            raise BackupError(f'its video is {codec}')
+        if profile not in names:
+            raise BackupError(f'its video is {codec} {profile}')
+        encoder += ['-profile:v', names[profile], '-pix_fmt', str(video.get('pix_fmt'))]
+        for option, key in (
+            ('-color_range', 'color_range'),
+            ('-colorspace', 'color_space'),
+            ('-color_primaries', 'color_primaries'),
+            ('-color_trc', 'color_transfer'),
+        ):
+            if video.get(key) not in (None, 'unknown', 'reserved'):
+                encoder += [option, video[key]]
+        width, height = video.get('width'), video.get('height')
+        shape = fraction(video.get('sample_aspect_ratio'), (1, 1))
+        size = min(width // 18, height // 9)
+        text = []
+        for number, (line, scale, y) in enumerate(
+            ((lines[0], 1, 'h/2-0.1*{0}'), (lines[1], 0.7, 'h/2+0.9*{0}'))
+        ):
+            # In a file, so that nothing in it is read as an option.
+            name = f'{path}.{number}.txt'
+            with open(name, 'w', encoding='utf-8') as file:
+                file.write(line)
+            text.append(
+                f"drawtext=fontfile='{self.settings.font}':textfile='{name}':expansion=none"
+                f':fontcolor=white:fontsize={max(8, round(size * scale))}'
+                f':x=(w-text_w)/2:y={y.format(size)}:y_align=baseline'
+            )
+        still = path + '.still.mp4'
+        quiet = (self.settings.ffmpeg, '-hide_banner', '-nostats', '-v', 'error', '-y')
+        self.run_tool(
+            *quiet, '-f', 'lavfi', '-i',
+            f'color=black:s={width}x{height}:r=1:d={CARD_KEYFRAMES}',
+            '-vf', ','.join([*text, f'setsar={shape[0]}/{shape[1]}']),
+            *encoder, '-video_track_timescale', str(base[1]), still,
+        )
+        sound, order = [], ['-map', '0:v']
+        if audio:
+            if audio.get('codec_name') != 'aac' or audio.get('profile') != 'LC':
+                raise BackupError(f'its sound is {audio.get("codec_name")} {audio.get("profile")}')
+            rate, channels = audio.get('sample_rate'), audio.get('channels')
+            if channels not in (1, 2):
+                raise BackupError(f'its sound has {channels} channels')
+            sound = ['-f', 'lavfi', '-i', f'anullsrc=r={rate}:cl={"mono" if channels == 1 else "stereo"}']
+            order = ['-map', '0:v', '-map', '1:a', '-c:a', 'aac']
+            if kinds[0] == 'audio':
+                order = ['-map', '1:a', '-map', '0:v', '-c:a', 'aac']
+        self.run_tool(
+            *quiet, '-stream_loop', '-1', '-i', still, *sound, *order, '-c:v', 'copy',
+            '-t', f'{seconds:.3f}', '-video_track_timescale', str(base[1]),
+            '-use_editlist', '0', path,
+        )
+        os.unlink(still)
+        made = self.probe(path)
+        alike = shared + ('width', 'height', 'pix_fmt', 'sample_rate', 'channels')
+        for want, got in zip(streams, made, strict=False):
+            for key in alike:
+                if want.get(key) != got.get(key):
+                    raise BackupError(f'its {key} is {want.get(key)}, and the card has {got.get(key)}')
+        if len(made) != len(streams):
+            raise BackupError('the card has not the same streams')
+        return codec
+
+    def pictures(self, path, *options):
+        """The pictures ffmpeg decodes from a file, as (seconds, checksum)."""
+        output = self.run_tool(
+            self.settings.ffmpeg, '-hide_banner', '-nostats', '-v', 'error', '-threads', '1',
+            '-i', path, '-map', '0:v:0', '-fps_mode', 'passthrough', '-noautoscale',
+            '-enc_time_base', 'demux', *options, '-f', 'framemd5', '-',
+        )
+        base = fraction((re.search(r'^#tb 0: (\S+)', output, re.M) or [None, ''])[1], (1, 1))
+        rows = [line.split(',') for line in output.splitlines() if line and line[0] != '#']
+        return [(int(row[2]) * base[0] / base[1], row[-1].strip()) for row in rows]
+
+    def check_card(self, first, card, after):
+        """Raises BackupError unless the footage after a card can be decoded.
+
+        Its bytes and its length can be right, and every one of its frames lost
+        all the same, when it is read with the parameter sets of the card. So
+        the start of the video's first segment, unless the card comes before
+        it, the card, and the start of the segment after it are joined as the
+        video will be. The tenth picture that segment shows by itself has to be
+        there after the card, the same to the last bit, which it is only when
+        the keyframe it builds on was decoded too. Not the first, as ffmpeg can
+        drop a picture or two where the stream changes. That it is there is
+        what counts, and not what ffmpeg says: it complains of a segment that
+        leans on the one before, and shows it right.
+        """
+        alone = self.pictures(after.path, '-frames:v', '10')
+        if not alone:
+            raise BackupError('the segment after it shows no picture by itself')
+        shown, picture = alone[-1]
+        lead = [first.cut(1)] if first else []
+        # A card repeats its first seconds.
+        pieces = [*lead, card.cut(min(card.seconds, CARD_KEYFRAMES)), after.cut(shown + 1)]
+        path = card.path + '.check.mp4'
+        with self.join_segments(pieces) as clip, open(path, 'wb') as file:
+            while chunk := clip.read(1 << 20):
+                file.write(chunk)
+        # Another segment can show the very same picture, in the dark.
+        start = len(lead) + pieces[-2].seconds / 2
+        found = any(when > start and what == picture for when, what in self.pictures(path))
+        os.unlink(path)
+        if not found:
+            raise BackupError('the footage after it could not be decoded')
+
     def join_segments(self, pieces):
         """The same clip made here, from the pieces given, to be read."""
         try:
             return JoinedSegments(self.settings.ffmpeg, pieces)
         except OSError as error:
-            raise BackupError(f'Could not run ffmpeg: {error!r}')
+            raise Unfit(f'Could not run ffmpeg: {error!r}')
 
     def stream_clip(self, hour, camera, destination, between=None, joined=None):
         """Streams the clip of one hour to the remote.
@@ -1639,6 +2139,8 @@ class Backup:
             except (OSError, http.client.HTTPException) as error:
                 raise BackupError(f'The clip of {camera} broke off at once: {error!r}')
             if not first:
+                if joined:
+                    raise Unfit(f'ffmpeg made an empty video for {camera}')
                 raise BackupError(f'Frigate sent an empty clip for {camera}')
             with tempfile.TemporaryFile() as errors:
                 process = self._start(
@@ -1685,7 +2187,7 @@ class Backup:
                             message += f'. rclone {ended(code)}: {output}'
                         else:
                             message += f'. rclone was still running, and was stopped: {output}'
-                    raise BackupError(message)
+                    raise (Unfit if isinstance(error, Unfit) else BackupError)(message)
                 except BaseException:
                     self._kill(process)
                     self.child = None
@@ -1714,60 +2216,46 @@ class Backup:
         except BackupError as error:
             self.log.warning(f'Could not delete {path}: {error}')
 
-    def upload_video(
-        self, hour, camera, reference, zone, now, before_move=None, between=None, empty=()
-    ):
-        """Makes one hour's video, the same way for the live backup and the
-        backfill, and returns its path, its size and its duration.
+    def try_video(self, hour, camera, temporary, reference, empty, between, pieces):
+        """Uploads one hour's video under its temporary name and checks it,
+        from `pieces`, or from Frigate's clip when there are none.
 
-        `reference` is the segments, by name and size, that the video has to
-        account for. `before_move(video, size)` is called once the video is
-        checked, before it is moved to its own name, so that a restart can
-        tell it is there. `between` is passed on to stream_clip. `empty` names
-        the hour's segments known to hold nothing, for its duration.
+        Returns what its folder held then, its size and its duration. A video
+        that is not whole is deleted, and raises Unfit when that is the video's
+        own doing.
         """
-        folder, name = video_name(hour, zone)
-        video_folder = join(self.settings.remote, camera, folder)
-        # Uploaded under a temporary name and moved into place only once
-        # checked, so a name in the remote is always a whole video.
-        temporary = join(video_folder, name + PARTIAL)
         try:
             # Passed only when there is one, as tests stand in for stream_clip
             # with the three arguments the live path gives it.
             extra = {'between': between} if between else {}
-            if self.breaks_clip(hour, camera, now):
-                held = self.local_segments(hour, camera, now)
-                if held:
-                    self.log.info(
-                        f'Frigate left empty segments around {camera} {hour_id(hour)}, which '
-                        f'would cut its clip short, so its video is joined here from the '
-                        f'{len(held)} that hold footage'
-                    )
-                    extra['joined'] = self.pieces(
-                        hour, camera, reference, {n: size for n, (size, _) in held.items()}, now
-                    )
+            if pieces:
+                extra['joined'] = pieces
             sent, seconds = self.stream_clip(hour, camera, temporary, **extra)
         except Stopped:
             raise
         except Exception:
             self.discard(temporary)
             raise
+        video_folder, name = temporary.rsplit('/', 1)
         listing = self.list_remote(video_folder)
-        uploaded = listing.get(name + PARTIAL)
+        uploaded = listing.get(name)
         expected_size = sum(reference.values())
-        if extra.get('joined'):
+        # What the cards take up is no footage.
+        footage = sent
+        if pieces:
+            footage -= sum(os.path.getsize(piece.path) for piece in pieces if piece.card)
             # What was joined is known file by file, so a single one missing
             # shows, which is a fraction of a percent of the hour.
-            expected_seconds, margin = joined_seconds(extra['joined'])
+            expected_seconds, margin = joined_seconds(pieces)
         else:
             expected_seconds = segment_seconds(reference, empty)
             margin = (1 - DURATION_RATIO) * expected_seconds
         problems = []
         if uploaded != sent:
             problems.append(f'the remote holds {uploaded} bytes of the {sent} sent')
-        if sent < SIZE_RATIO * expected_size:
+        if footage < SIZE_RATIO * expected_size:
             problems.append(
-                f'it is {sent} bytes, against {expected_size} in its segments'
+                f'it is {footage} bytes, against {expected_size} in its segments'
             )
         if seconds is None:
             problems.append('its duration could not be read')
@@ -1778,11 +2266,75 @@ class Backup:
             )
         if problems:
             self.discard(temporary)
-            raise BackupError(
-                f'The video {join(video_folder, name)} was not accepted: '
+            raise (BackupError if uploaded != sent else Unfit)(
+                f'The video {temporary[: -len(PARTIAL)]} was not accepted: '
                 + '; '.join(problems)
                 + '. Its segments are kept.'
             )
+        return listing, sent, seconds
+
+    def upload_video(
+        self, hour, camera, reference, zone, now, before_move=None, between=None, empty=(),
+        between_cards=None,
+    ):
+        """Makes one hour's video, the same way for the live backup and the
+        backfill, and returns its path, its size and its duration.
+
+        `reference` is the segments, by name and size, that the video has to
+        account for. `before_move(video, size)` is called once the video is
+        checked, before it is moved to its own name, so that a restart can
+        tell it is there. `between` is passed on to stream_clip. `empty` names
+        the hour's segments known to hold nothing, for its duration.
+        `between_cards` is called after each card made for it, `between` when
+        there is none.
+        """
+        folder, name = video_name(hour, zone)
+        video_folder = join(self.settings.remote, camera, folder)
+        # Uploaded under a temporary name and moved into place only once
+        # checked, so a name in the remote is always a whole video.
+        temporary = join(video_folder, name + PARTIAL)
+        held = {n: size for n, (size, _) in self.local_segments(hour, camera, now).items()}
+        joined = None
+        if held and self.breaks_clip(hour, camera, now):
+            self.log.info(
+                f'Frigate left empty segments around {camera} {hour_id(hour)}, which '
+                f'would cut its clip short, so its video is joined here from the '
+                f'{len(held)} that hold footage'
+            )
+            joined = self.pieces(hour, camera, reference, held, now)
+        # Whatever goes wrong with the cards costs the cards and never the video.
+        with contextlib.ExitStack() as stack:
+            try:
+                carded = self.add_cards(
+                    hour, camera, reference, held, joined, zone, now, stack,
+                    between_cards or between,
+                )
+            except Stopped:
+                raise
+            except Exception as error:  # noqa: BLE001 - a full disk, for one
+                self.log.warning(
+                    f'The gaps of {camera} {hour_id(hour)} are left out of its video: {error!r}'
+                )
+                carded = None
+            ways = [carded, joined] if carded else [joined]
+            for pieces in ways:
+                try:
+                    listing, sent, seconds = self.try_video(
+                        hour, camera, temporary, reference, empty, between, pieces
+                    )
+                    break
+                except Stopped:
+                    raise
+                except Exception as error:  # noqa: BLE001 - nor is it always Unfit
+                    # A remote that fails has nothing to do with the cards, and
+                    # the next try can have them.
+                    remote = isinstance(error, BackupError) and not isinstance(error, Unfit)
+                    if pieces is not carded or not carded or remote:
+                        raise
+                    self.log.warning(
+                        f'The video of {camera} {hour_id(hour)} with its gaps as cards did '
+                        f'not work, so it is made with them left out: {error}'
+                    )
         # A file already under the plain name is never this hour's: one
         # this hour moved there whole was found at the top and taken as
         # done. So it belongs to another hour, such as one named before
@@ -1809,8 +2361,9 @@ class Backup:
             raise BackupError(f'{video} is not in the remote after the move')
         return video, sent, seconds
 
-    def consolidate(self, hour, camera, entry, now):
-        """Takes one hour as far towards done as it goes.
+    def consolidate(self, hour, camera, entry, now, between_cards=None):
+        """Takes one hour as far towards done as it goes. `between_cards` is
+        for upload_video.
 
         Returns True when a clip was streamed, so the caller can copy the open
         hours' new segments before the next one.
@@ -1847,6 +2400,19 @@ class Backup:
                 self.log.info(f'No recordings of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
                 entry['status'] = 'done'
                 return streamed
+            waits = None
+            since = entry.get('waiting_since')
+            if not since or now - dt.datetime.fromisoformat(since) < CARD_WAIT:
+                try:
+                    waits = self.waits_for_footage(hour, camera, reference, now)
+                except Stopped:
+                    raise
+                except Exception as error:  # noqa: BLE001 - only the cards need it
+                    self.log.warning(f'Could not look for gaps in {key}: {error!r}')
+            if waits:
+                entry.setdefault('waiting_since', now.isoformat())
+                self.log.info(f'The video of {key} waits, as it has a gap and {waits}')
+                return streamed
             self.log.info(f'Making the video of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
             streamed = True
 
@@ -1855,7 +2421,8 @@ class Backup:
                 self.save()
 
             video, sent, seconds = self.upload_video(
-                hour, camera, reference, zone, now, before_move, empty=empty - set(reference)
+                hour, camera, reference, zone, now, before_move, empty=empty - set(reference),
+                between_cards=between_cards,
             )
             entry.update(status='uploaded', seconds=round(seconds, 1))
             self.state['last_upload'] = now.isoformat()
@@ -2164,6 +2731,24 @@ class Backup:
         )
         self.save()
 
+    def copier(self, now, first, copy_failed, failed, clock):
+        """What long work calls as it goes, so that the open hours' new
+        segments are copied every interval, as the loop would have."""
+        last = now
+
+        def between():
+            nonlocal last
+            if not clock:
+                return
+            fresh = clock()
+            if fresh - last < dt.timedelta(minutes=self.settings.interval):
+                return
+            last = fresh
+            self.copy_open_hours(now, fresh, first, copy_failed, failed, clock)
+            self.beat()
+
+        return between
+
     def run_cycle(self, now, clock=None):
         """Runs one cycle and returns its errors.
 
@@ -2282,7 +2867,10 @@ class Backup:
                 continue
             streamed = False
             try:
-                streamed = self.consolidate(hour, camera, entry, now)
+                streamed = self.consolidate(
+                    hour, camera, entry, now,
+                    self.copier(now, first, copy_failed, failed, clock),
+                )
             except Stopped:
                 raise
             except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
@@ -2599,6 +3187,10 @@ class Backup:
             return 'Frigate is not answering'
         if copy_failed or footage_errors:
             return 'the live backup is failing'
+        uptime = self.frigate_uptime()
+        if uptime is not None and uptime < SETTLE:
+            # It may still have segments to move to their place.
+            return 'Frigate has only just started'
         if self.settings.consolidate:
             for key, entry in self.state['hours'].items():
                 if entry['status'] not in ('pending', 'uploaded'):
@@ -2672,20 +3264,7 @@ class Backup:
         if not progress:
             progress = self._start_backfill(now, zone)
         queue = progress['queue']
-        last = [now]
-
-        def between():
-            # During a backfilled video, the open hours' new segments are
-            # copied every interval, as the loop would have.
-            if not clock:
-                return
-            fresh = clock()
-            if fresh - last[0] < dt.timedelta(minutes=self.settings.interval):
-                return
-            last[0] = fresh
-            self.copy_open_hours(now, fresh, first, copy_failed, failed, clock)
-            self.beat()
-
+        between = self.copier(now, first, copy_failed, failed, clock)
         budget = dt.timedelta(minutes=self.settings.interval) / 2
         while queue:
             self._check_stop()
