@@ -317,9 +317,11 @@ Both applications use the host's network, and each needs an interface named
 `tailscale0`, the same firewall chains and the same routing rules. The kernel
 gives the interface to one alone, so they cannot run at once, and this one stops
 with a message while the community app is running, or while anything else on the
-host has that interface. The community app has no such check. Started while this
-one runs, it fails and takes some of this one's rules with it, so turn off its
-**Start on boot** and **Watchdog** before you start this one.
+host has that interface.
+
+**The community app has no such check.** Started while this one runs, it fails,
+and it takes this one's connection down with it until you restart this one. So
+turn off its **Start on boot** and **Watchdog** before you start this one.
 
 **Do this from your home network**, or through another way in that is not
 Tailscale. The connection through the community app ends when you stop it, and

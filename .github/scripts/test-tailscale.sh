@@ -218,6 +218,8 @@ rename() {
 rename 172.30.32.1 hassio
 rename 10.231.1.10 lan
 on_host ip route replace default via 10.231.1.1
+# Joining a network without IPv6 turns this off again.
+on_host sysctl -q -w net.ipv6.conf.all.forwarding=1
 docker exec -d "${prefix}-host" python3 /work/bin/echo.py 0.0.0.0 8123
 docker exec -d "${prefix}-host" python3 /work/bin/echo.py 10.231.1.10 8124
 
@@ -269,7 +271,7 @@ unix_socket: /var/run/headscale/headscale.sock
 YAML
 cat > "${work}/headscale/policy.json" << 'JSON'
 {
-  "acls": [{ "action": "accept", "src": ["*"], "dst": ["*:*"] }],
+  "acls": [{ "action": "accept", "src": ["*"], "dst": ["*:*", "10.231.9.0/24:*"] }],
   "nodeAttrs": [{ "target": ["*"], "attr": ["drive:share", "https"] }]
 }
 JSON
@@ -568,8 +570,10 @@ check_equal "Home Assistant's DNS server gets the tailnet's names from MagicDNS"
 check_equal 'and no other name, which would be a loop' '' "$(asked outside.test)"
 check_equal 'so does the host itself' "${client}" \
   "$(on_host dig +short +time=2 +tries=1 @100.100.100.100 client.tailnet.test)"
-check_equal "the application resolves other names through Home Assistant's DNS server" \
-  '192.0.2.7' "$(in_app dig +short +time=2 +tries=1 outside.test)"
+# As tailscaled asks, whose queries the firewall tells apart by their group.
+check_equal "tailscaled resolves other names through Home Assistant's DNS server" '192.0.2.7' \
+  "$(in_app bash -c 's6-setuidgid "0:$(getent group tailscaled | cut -d : -f 3)" \
+    dig +short +time=2 +tries=1 outside.test')"
 
 check 'the network this host is on stays ahead of the accepted routes' \
   on_host sh -c 'ip -4 rule | grep "^5000:.*to 10.231.1.0/24 lookup main"'
@@ -592,7 +596,8 @@ docker run --name "${prefix}-rival" --network "container:${prefix}-host" --cap-a
   tailscaled --state=mem: --no-logs-no-support --socket=/tmp/rival.sock > "${work}/rival.log" 2>&1 || true
 check 'a second Tailscale cannot have the interface at the same time' grep -i 'busy' "${work}/rival.log"
 if ! grep -i 'busy' "${work}/rival.log" > /dev/null; then tail -n 20 "${work}/rival.log"; fi
-check 'and the first goes on' wait_for 30 on_client curl -sf -m 5 "http://${address}:8123/"
+check_not 'and takes the connection of the first with it, as DOCS.md warns' \
+  wait_for 10 on_client curl -sf -m 5 "http://${address}:8123/"
 
 docker stop -t 120 "${prefix}-app" > /dev/null
 check_equal 'it stops without an error' '0' "$(docker inspect -f '{{.State.ExitCode}}' "${prefix}-app")"
@@ -622,7 +627,7 @@ echo 'Moving from the community app'
 # With the privileges it asks for, and userspace networking, since its other
 # mode listens to the host's NetworkManager.
 options '{"login_server": "http://10.231.1.5:8080", "userspace_networking": true}'
-run "${community}" data-community --privileged
+APPARMOR='' run "${community}" data-community --privileged
 need 'the community app logs in' login
 connected() { in_app /opt/tailscale ip -4; }
 need 'and is connected' wait_for 120 connected

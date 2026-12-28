@@ -39,6 +39,10 @@ fi
 # target tailscaled uses is in Home Assistant OS, see DOCS.md.
 export TS_DEBUG_FIREWALL_MODE=iptables
 
+# Where the logs that log_upload sends wait, in memory rather than on the disk.
+export TS_LOGS_DIR=/run/tailscale-logs
+mkdir -p "${TS_LOGS_DIR}"
+
 # The group is what the firewall rules tell tailscaled's own DNS queries by. The
 # user stays root, which the interface, the routes and the firewall need.
 group=$(getent group tailscaled | cut -d : -f 3)
