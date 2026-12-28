@@ -249,9 +249,20 @@ So when an hour has an empty segment, or the hour before ends with one, the
 application makes the video itself. ffmpeg joins the segments that hold footage,
 read from Frigate's recordings folder, the same way Frigate does: without
 re-encoding them, and without writing to disk. The video leaves the gap out, so
-it is shorter than an hour. It is uploaded and checked like any other, against
-the segments that hold footage, and if ffmpeg cannot read one of them the video
-is not made and the segments are kept.
+it is shorter than an hour. It starts with the end of the last segment of the
+hour before, when that one runs into the hour, as Frigate's own clip does.
+
+The segments in the remote are deleted only once that video is known to hold
+them all, so they are kept, and the video is not made, when:
+
+- one of them is no longer on Frigate's disk as it was copied, because Frigate
+  deleted it since or a power cut emptied it. The remote then has the only copy;
+- ffmpeg reports any error, or cannot read one of them;
+- the video is shorter than the segments it was joined from, by more than half
+  of the shortest one.
+
+It is tried again for a day, like any other video, and then the segments stay in
+the remote until the retention deletes them.
 
 An empty segment is not footage: it is not copied to the remote, by the ordinary
 backup or the backfill, and does not count in the checks or in the sensor's
