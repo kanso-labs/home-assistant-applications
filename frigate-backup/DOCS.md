@@ -239,6 +239,31 @@ once an hour, so a stuck hour is not downloaded and uploaded again every cycle.
 An hour that still has no video a day after it ended keeps its segments, and the
 log says so; they stay until the retention deletes them.
 
+The size and the duration would not show a few segments missing, so an hour also
+keeps its segments, and gets no video, when:
+
+- one of them is no longer on Frigate's disk as it was copied, because Frigate
+  or you deleted it since, or a power cut emptied it or cut it short. The remote
+  then has the only copy. This is checked before the video is made and again
+  before it is accepted;
+- one of them cannot be read, since Frigate's clip would end there;
+- the camera's encoding settings changed within the hour, and what it recorded
+  after that cannot be decoded in one video with what came before. That happens
+  only with H.265 from a camera that leaves its parameters out of the stream.
+  The application decodes the start of the footage after such a change to know.
+
+A segment that arrives while its hour's video is being made is not lost either:
+the video is refused, and made again with it.
+
+The last segment of an hour usually runs a few seconds into the next, and those
+seconds are at the start of the next hour's video. When the next hour has no
+footage, they are at the end of this one's instead. When the next hour's video
+fails, that segment goes back up to the folder of its own hour under
+`segments/`, and stays there until the retention deletes it.
+
+While an hour is open, a segment that is shorter on Frigate's disk than in the
+remote, as a power cut can leave it, is not copied over the whole one.
+
 ### Missing footage
 
 When a camera that Frigate records continuously has nothing for part of an hour,
@@ -295,11 +320,10 @@ end of the last segment of the hour before, when that one runs into the hour, as
 Frigate's own clip does.
 
 The segments in the remote are deleted only once that video is known to hold
-them all, so they are kept, and the video is not made, when:
+them all, so besides the reasons [above](#how-an-hour-becomes-one-video), they
+are kept when:
 
-- one of them is no longer on Frigate's disk as it was copied, because Frigate
-  deleted it since or a power cut emptied it. The remote then has the only copy;
-- ffmpeg reports any error, or cannot read one of them;
+- ffmpeg reports any error;
 - the video is shorter than the segments it was joined from, by more than half
   of the shortest one.
 
@@ -314,7 +338,8 @@ hour's segments.
 Those versions gave up on such hours. After the update, each one still named in
 the notification **Frigate Backup is not making hourly videos** is tried again,
 one a cycle, if Frigate still has every segment of it that the remote has. One
-that fails three times, or that Frigate has deleted part of, stays as it was.
+that fails is tried again six hours later, and one that fails three times, or
+that Frigate has deleted part of, stays as it was.
 
 ### Catching up, and restarts
 
