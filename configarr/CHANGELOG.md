@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.10.1...configarr-v1.11.0) (2026-12-28)
+
+
+### Features
+
+* update dependency raydak-labs/configarr to v1.45.0 ([#1415](https://github.com/kanso-labs/home-assistant-applications/issues/1415)) ([be4b33b](https://github.com/kanso-labs/home-assistant-applications/commit/be4b33b88ab6e4aa0e9129c72c70eedd2a29c569))
+
+
+### Upstream changes
+
+* **v1.45.0:** [**import-lists:** add monitor, availability, and list sync config (BlackDark)](https://github.com/raydak-labs/configarr/issues/702) ([be4b33b](https://github.com/kanso-labs/home-assistant-applications/commit/be4b33b88ab6e4aa0e9129c72c70eedd2a29c569))
+* **v1.45.0:** [**seerr:** retry media server library refresh after failed sync (BlackDark)](https://github.com/raydak-labs/configarr/issues/699) ([be4b33b](https://github.com/kanso-labs/home-assistant-applications/commit/be4b33b88ab6e4aa0e9129c72c70eedd2a29c569))
+
 ## [1.10.1](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.10.0...configarr-v1.10.1) (2026-12-26)
 
 
