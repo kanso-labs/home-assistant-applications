@@ -100,12 +100,15 @@ cleanup() {
 trap cleanup EXIT
 
 on_host() { docker exec "${prefix}-host" "$@"; }
+# Writes standard input to a file in /work, as root, as the containers do.
+write() { docker exec -i "${prefix}-host" tee "/work/${1}" > /dev/null; }
 in_app() { docker exec "${prefix}-app" "$@"; }
 on_client() { docker exec "${prefix}-client" "$@"; }
 control() { docker exec "${prefix}-headscale" headscale "$@"; }
 logged() { docker logs "${prefix}-app" 2>&1 | grep -F -- "${1}" > /dev/null; }
 exited() { [[ "$(docker inspect -f '{{.State.Running}}' "${prefix}-app")" == false ]]; }
 started() { in_app test -f /run/tailscale-started; }
+started_or_exited() { started || exited; }
 
 # ------------------------------------------------------------------- Stand-ins
 
@@ -313,8 +316,7 @@ readonly defaults='{
   "userspace_networking": false}'
 # The options, as the defaults with a change.
 options() {
-  # Kept as one file: Supervisor's stand-in has it open by name.
-  jq -c ". * ${1}" <<< "${defaults}" | on_host tee /work/options.json > /dev/null
+  jq -c ". * ${1}" <<< "${defaults}" | write options.json
 }
 option() { on_host jq -c "${1}" /work/options.json; }
 
@@ -325,7 +327,7 @@ run() {
   shift 2
   docker rm -f "${prefix}-app" > /dev/null 2>&1 || true
   # Supervisor mounts nothing over it, but writes its own DNS server into it.
-  echo 'nameserver 172.30.32.3' | on_host tee /work/resolv.conf > /dev/null
+  echo 'nameserver 172.30.32.3' | write resolv.conf
   mkdir -p "${work}/${data}"
   docker run -d --name "${prefix}-app" --network "container:${prefix}-host" \
     --cap-add NET_ADMIN --cap-add NET_RAW --device /dev/net/tun \
@@ -372,7 +374,8 @@ cat > "${work}/fake/tailscaled" << 'SH'
 #!/bin/bash
 echo "tailscaled $* derp=${TS_DEBUG_ALWAYS_USE_DERP:-} 443=${TS_FORCE_NOISE_443:-} firewall=${TS_DEBUG_FIREWALL_MODE:-}" >> /tmp/calls
 mkdir -p /var/run/tailscale
-exec socat UNIX-LISTEN:/var/run/tailscale/tailscaled.sock,fork SYSTEM:"printf 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}'"
+printf 'HTTP/1.0 200 OK\r\n\r\n{}' > /tmp/nothing
+exec socat UNIX-LISTEN:/var/run/tailscale/tailscaled.sock,fork 'SYSTEM:cat /tmp/nothing'
 SH
 cat > "${work}/fake/tailscale" << 'SH'
 #!/bin/bash
@@ -390,7 +393,10 @@ case "$*" in
     exec sleep infinity
     ;;
   'drive list') printf 'name path as\n---- ---- --\nmedia /media root\nmine /mine root\n' ;;
-  web*) exec socat TCP-LISTEN:25899,bind=127.0.0.1,reuseaddr,fork SYSTEM:"printf 'HTTP/1.0 200 OK\r\n\r\npage'" ;;
+  web*)
+    printf 'HTTP/1.0 200 OK\r\n\r\npage' > /tmp/page
+    exec socat TCP-LISTEN:25899,bind=127.0.0.1,reuseaddr,fork 'SYSTEM:cat /tmp/page'
+    ;;
   up*)
     if [[ -f /data/other-server && "$*" != *--force-reauth* ]]; then
       echo "can't change --login-server without --force-reauth" >&2
@@ -411,7 +417,8 @@ fake() {
 called() { in_app grep -Fx -- "${1}" /tmp/calls; }
 calls() { in_app grep -E -- "${1}" /tmp/calls || true; }
 fake_started() {
-  if ! wait_for 90 started; then
+  wait_for 90 started_or_exited || true
+  if ! started 2> /dev/null; then
     fail "${1}: did not start"
     docker logs "${prefix}-app" 2>&1 | tail -n 40
   fi

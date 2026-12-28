@@ -19,6 +19,11 @@ readonly SERVICES='/etc/s6-overlay/s6-rc.d'
 
 declare dns target
 
+# Without the options, everything below would decide wrongly, and in silence.
+if ! eval "bashio::api.supervisor GET /addons/self/options/config false &> /dev/null ${LOG_FD}> /dev/null"; then
+  bashio::exit.nok 'Supervisor did not give this application its options'
+fi
+
 for dns in $(bashio::dns.locals); do
   if [[ "${dns}" == 'dns://100.100.100.100' || "${dns}" == 'dns://fd7a:115c:a1e0::53' ]]; then
     log_error_with_banner "MagicDNS's address, ${dns#dns://}, is a DNS server under Settings, System, Network, which would send DNS queries in a loop."
