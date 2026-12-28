@@ -4045,11 +4045,11 @@ class MissingFootage(RealSegments):
         with open(folder, 'rb') as file:
             small, self.real = self.real, file.read()
         self.assertNotEqual(small, self.real)
-        self.between(5, 60)
+        self.between(5, 7)
         self.recording_on()
         self.run_at('2026-12-06T14:10:00')
         self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 3600, delta=2)
-        self.assert_shows(footage=(5, 302, 3500), cards=(65, 290))
+        self.assert_shows(footage=(5, 302, 415), cards=(65, 290, 425, 3500))
         self.assert_plays(self.video(self.THIRTEEN))
 
 

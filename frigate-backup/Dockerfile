@@ -30,7 +30,7 @@ RUN \
   elif [ "${BUILD_ARCH}" = "amd64" ]; then ARCH="amd64"; \
   else echo "Unsupported architecture: ${BUILD_ARCH}" && exit 1; fi \
   \
-  && apk add --no-cache ffmpeg tzdata \
+  && apk add --no-cache ffmpeg font-cantarell tzdata \
   && apk add --no-cache --virtual .build-dependencies gnupg \
   \
   && release="https://github.com/rclone/rclone/releases/download/v${RCLONE_VERSION}" \
