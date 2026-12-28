@@ -39,7 +39,8 @@ link_local() {
 # each, without duplicates.
 networks_of() {
   local address info
-  while IFS= read -r address; do
+  # The last line may lack its newline, and read then fails although it read it.
+  while IFS= read -r address || [[ -n "${address}" ]]; do
     if bashio::var.is_empty "${address}" || link_local "${address}" \
       || ! forwarding_enabled "${address}"; then
       continue
