@@ -258,16 +258,23 @@ no video.
   `record.continuous.days` in its configuration.
 - An hour with a gap waits until Frigate has been up for ten minutes and no
   segment of the hour is less than ten minutes old, so that none still on its
-  way is taken for missing. After six hours it stops waiting, and the gap is
-  left out.
+  way is taken for missing. Six hours after the gap was first found it stops
+  waiting, and the gap is left out. An outage of any length can show.
+- Whether a camera records continuously is read when the video is made. An hour
+  in which you switched it from motion to continuous shows cards for the part
+  that recorded on motion.
+- Making the card for a 4K H.265 camera can take about 500 MB of memory.
 
 The application makes such a video itself, as for
 [empty segments](#empty-segments) below. Only the black picture is encoded, for
 ten seconds that are then repeated. The footage is copied as it is, and the
-checks count only the footage.
+checks count only the footage. Before a card is used, the start of the footage
+after it is decoded behind the card, and has to come out as it does by itself.
+New segments go on being copied while the cards of an hour are made.
 
-The picture has to match the camera's stream. Where it cannot, the gap is left
-out, the log says why, and the video is made without it. That is so for:
+The picture has to match the camera's stream. Where it cannot, or a card cannot
+be made for any other reason, such as a full disk, the gap is left out, the log
+says why, and the video is made without it. The picture never matches:
 
 - H.265 recorded with Frigate's `apple_compatibility`;
 - sound that is not AAC, or has more than two channels;

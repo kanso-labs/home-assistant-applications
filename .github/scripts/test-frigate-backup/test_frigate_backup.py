@@ -15,6 +15,7 @@ test without waiting for one.
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import http.client
 import io
 import json
@@ -3745,7 +3746,13 @@ class MissingFootage(RealSegments):
 
     def assert_plays(self, path):
         played = subprocess.run(
-            ['ffmpeg', '-v', 'error', '-i', path, '-f', 'null', '-'], capture_output=True, text=True
+            [
+                'ffmpeg', '-v', 'error', '-i', path, '-fps_mode', 'passthrough',
+                # Its own times, and not those of the rate ffmpeg guesses, which
+                # is the card's when it comes first.
+                '-enc_time_base', 'demux', '-f', 'null', '-',
+            ],
+            capture_output=True, text=True,
         )
         self.assertEqual((played.returncode, played.stderr), (0, ''))
 
@@ -3853,11 +3860,111 @@ class MissingFootage(RealSegments):
         self.between(0, 33)
         self.recording_on()
         self.frigate.uptime = None
-        self.run_at('2026-12-06T14:10:00', '2026-12-06T19:55:00')
+        self.run_at('2026-12-06T14:10:00', '2026-12-06T20:08:00')
         self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
-        self.run_at('2026-12-06T20:02:00')
+        self.run_at('2026-12-06T20:12:00')
         self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
         self.assertIn('are left out of its video, as Frigate is not', self.output.getvalue())
+
+    def test_an_outage_of_many_hours_is_a_card(self):
+        # Everything goes off at 13:30 and comes back at 20:40.
+        self.between(0, 30)
+        self.run_at('2026-12-06T13:30:20')
+        self.between(40, 60, at('2026-12-06T20:00:00'))
+        self.frigate.uptime = 60
+        self.run_at('2026-12-06T20:41:00')
+        self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
+        self.frigate.uptime = 720
+        self.run_at('2026-12-06T20:52:00')
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 3600, delta=2)
+        self.assert_shows(footage=(5, 1790), cards=(1810, 3590))
+
+    def test_a_full_disk_costs_the_cards_and_not_the_video(self):
+        full = OSError(errno.ENOSPC, 'No space left on device')
+
+        def no_text(path, mode='r', *args, **kwargs):
+            if 'cards-' in str(path) and 'w' in mode:
+                raise full
+            return open(path, mode, *args, **kwargs)
+
+        for name, patch in (
+            ('the text', unittest.mock.patch.object(fb, 'open', no_text, create=True)),
+            ('the folder', unittest.mock.patch.object(
+                fb.tempfile, 'TemporaryDirectory', side_effect=full
+            )),
+            ('the wait', unittest.mock.patch.object(fb.Backup, 'gaps', side_effect=full)),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                self.between(0, 33)
+                self.between(35, 60)
+                self.recording_on()
+                with patch:
+                    self.run_at('2026-12-06T14:10:00')
+                self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+                self.assertEqual(len(self.frigate.requests), 1)
+                self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+                self.assertIn('No space left on device', self.output.getvalue())
+
+    def test_an_hour_without_a_gap_needs_no_folder(self):
+        self.between(0, 60)
+        self.recording_on()
+        with unittest.mock.patch.object(
+            fb.tempfile, 'TemporaryDirectory', side_effect=AssertionError
+        ):
+            self.run_at('2026-12-06T14:10:00')
+        self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+        self.assertNotIn('left out', self.output.getvalue())
+
+    def test_a_remote_that_fails_costs_no_cards(self):
+        self.between(0, 33)
+        self.recording_on()
+        with unittest.mock.patch.object(
+            fb.Backup, 'try_video', side_effect=fb.BackupError('rclone rcat failed')
+        ) as tried:
+            self.run_at('2026-12-06T14:10:00', errors=1)
+        self.assertEqual(tried.call_count, 1)
+        self.run_at('2026-12-06T14:13:00')
+        self.assert_shows(footage=(5,), cards=(3000,))
+
+    def test_new_segments_are_copied_between_cards(self):
+        for minute in range(0, 60, 10):
+            self.between(minute, minute + 5)
+        self.recording_on()
+        backup = self.backup()
+        clock = [at('2026-12-06T14:10:00')]
+        make, seen = backup.make_card, []
+
+        def slow(*args):
+            # Each takes three minutes, and a segment is recorded meanwhile.
+            self.segment(clock[0], size=1000)
+            clock[0] += dt.timedelta(minutes=3)
+            seen.append(len(self.remote_segments(at('2026-12-06T14:00:00'))))
+            return make(*args)
+
+        backup.make_card = slow
+        self.assertEqual(backup.run_cycle(clock[0], lambda: clock[0]), [])
+        # The 30 of the first five minutes, and one more after each card.
+        self.assertEqual(seen, [30, 31, 32, 33, 34, 35])
+        self.assert_shows(footage=(5, 605), cards=(305, 3590))
+
+    def test_what_the_cards_take_up_is_no_footage(self):
+        backup = self.backup()
+        pieces = []
+        for name, size, seconds, card in (('one', 1000, 10, ''), ('two', 500, 50, 'h264')):
+            path = os.path.join(self.root, name)
+            with open(path, 'wb') as file:
+                file.write(b'x' * size)
+            pieces.append(fb.Piece(path, seconds, seconds, card=card))
+        # As long as it should be, with 700 of the 1000 bytes of footage.
+        backup.stream_clip = lambda *args, **kwargs: (1200, 60)
+        backup.list_remote = lambda folder: {'13h.mp4.partial': 1200}
+        backup.discard = lambda path: None
+        with self.assertRaisesRegex(fb.Unfit, 'it is 700 bytes, against 1000'):
+            backup.try_video(
+                self.THIRTEEN, 'front_door', 'gdrive:a/13h.mp4.partial', {'00.00.mp4': 1000},
+                (), None, pieces,
+            )
 
     def test_a_card_that_cannot_be_made_leaves_the_gap_out(self):
         self.environ['FRIGATE_BACKUP_FFPROBE'] = os.path.join(self.root, 'missing')
@@ -3958,6 +4065,43 @@ class MissingFootage(RealSegments):
             ):
                 self.assertEqual(backup.card_text(self.THIRTEEN, *ends, zone), (what, when))
 
+    # H.265 whose parameter sets are in the header of each file alone.
+    HEADER_ONLY = [
+        '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-x265-params', 'log-level=none:open-gop=0:bframes=0',
+    ]
+
+    def starts_with_a_gap(self):
+        """The first ten minutes of 13:00 missing, in H.265."""
+        path = os.path.join(self.root, 'h265.mp4')
+        subprocess.run(
+            [
+                'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=10',
+                '-t', '10', '-g', '10', *self.HEADER_ONLY, '-movflags', '+faststart', path,
+            ],
+            check=True,
+        )
+        with open(path, 'rb') as file:
+            self.real = file.read()
+        self.between(10, 60)
+        self.recording_on()
+
+    def test_footage_after_a_card_at_the_start_is_not_lost(self):
+        self.starts_with_a_gap()
+        self.run_at('2026-12-06T14:10:00')
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 3600, delta=2)
+        self.assert_shows(footage=(601, 1200, 3590), cards=(5, 590))
+        self.assert_plays(self.video(self.THIRTEEN))
+
+    def test_a_card_that_would_cost_the_footage_after_it_is_left_out(self):
+        self.starts_with_a_gap()
+        with unittest.mock.patch.object(fb.JoinedSegments, 'header', staticmethod(lambda pieces: '')):
+            self.run_at('2026-12-06T14:10:00')
+        self.assertIn('the footage after it could not be decoded', self.output.getvalue())
+        # Without its only card, the hour is Frigate's own clip.
+        self.assertEqual(len(self.frigate.requests), 1)
+        self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+
     def test_cards_join_footage_of_every_kind(self):
         x264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']
         x265 = ['-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-x265-params']
@@ -3970,7 +4114,10 @@ class MissingFootage(RealSegments):
             ('H.264 with B-frames and sound', '706x578', [*x264, '-bf', '3', *aac], None),
             ('H.264, full range', '640x360', [*x264, '-pix_fmt', 'yuvj420p', *aac], None),
             ('H.264, upright', '360x640', [*x264, *aac], None),
-            ('H.265 with sound', '640x360', [*x265, closed, *aac], None),
+            # Only its very first keyframe, which is cut off below, is an IDR.
+            ('H.264 without IDR keyframes', '640x360',
+             [*x264, '-x264-params', 'open-gop=1:bframes=2', '-an'], None),
+            ('H.265 with sound', '640x360', [*self.HEADER_ONLY, *aac], None),
             ('H.265 with its parameters in the stream', '640x360',
              [*x265, closed + ':repeat-headers=1', '-an'], None),
             ('H.265 for Apple', '640x360', [*x265, closed, '-tag:v', 'hvc1', '-an'], 'hvc1'),
@@ -3983,13 +4130,13 @@ class MissingFootage(RealSegments):
                     [
                         'ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                         f'testsrc=size={size}:rate=10', '-f', 'lavfi', '-i', 'sine=r=16000',
-                        '-t', '8', '-g', '10', *options, '-f', 'segment', '-segment_time', '4',
+                        '-t', '12', '-g', '10', *options, '-f', 'segment', '-segment_time', '4',
                         '-segment_format', 'mp4', '-segment_format_options', 'movflags=+faststart',
                         '-reset_timestamps', '1', source,
                     ],
                     check=True,
                 )
-                one, two = fb.Piece.of(source % 0), fb.Piece.of(source % 1)
+                one, two = fb.Piece.of(source % 1), fb.Piece.of(source % 2)
                 path = os.path.join(self.root, 'card.mp4')
 
                 def card():
@@ -3999,26 +4146,36 @@ class MissingFootage(RealSegments):
                 if refused:
                     self.assertRaisesRegex(fb.BackupError, refused, card)
                     continue
-                pieces = [one, card(), two]
-                video = os.path.join(self.root, 'joined.mp4')
-                with fb.JoinedSegments('ffmpeg', pieces) as clip, open(video, 'wb') as file:
-                    while chunk := clip.read(1 << 16):
-                        file.write(chunk)
-                self.assertAlmostEqual(self.seconds(video), fb.joined_seconds(pieces)[0], delta=0.3)
-                self.assert_plays(video)
-                after = one.seconds + 31.5
-                self.assertLess(self.brightness(video, 20), 10)
-                self.assertAlmostEqual(
-                    self.brightness(video, after + 2), self.brightness(two.path, 2), delta=1
-                )
-                if '-an' not in options:
-                    # The sound of the last segment ends where it did.
+                footage = {what for piece in (one, two) for _, what in backup.pictures(piece.path)}
+                for first in (False, True):
+                    pieces = [card(), one, two] if first else [one, card(), two]
+                    backup.check_card(None if first else one, *pieces[0 if first else 1:][:2])
+                    video = os.path.join(self.root, 'joined.mp4')
+                    with fb.JoinedSegments('ffmpeg', pieces) as clip, open(video, 'wb') as file:
+                        while chunk := clip.read(1 << 16):
+                            file.write(chunk)
                     self.assertAlmostEqual(
-                        self.last(video, 'a') - after, self.last(two.path, 'a'), delta=0.03
+                        self.seconds(video), fb.joined_seconds(pieces)[0], delta=0.3
                     )
-                self.assertAlmostEqual(
-                    self.last(video, 'v') - after, self.last(two.path, 'v'), delta=0.25
-                )
+                    shown = {what for _, what in backup.pictures(video)}
+                    if 'without IDR' in name:
+                        # ffmpeg drops up to two pictures at the end of a card.
+                        self.assertLessEqual(len(footage - shown), 2)
+                        continue
+                    self.assertEqual(footage - shown, set())
+                    self.assert_plays(video)
+                    after = sum(piece.seconds for piece in pieces[:2])
+                    self.assertLess(self.brightness(video, 20), 10)
+                    # The last segment is at its time, but for the fraction of a
+                    # second ffmpeg moves it all by when it starts with
+                    # B-frames, and its sound with its picture.
+                    late = self.last(video, 'v') - after - self.last(two.path, 'v')
+                    self.assertLess(abs(late), 0.25)
+                    if '-an' not in options:
+                        self.assertAlmostEqual(
+                            self.last(video, 'a') - after - self.last(two.path, 'a'),
+                            late, delta=0.03,
+                        )
 
     def last(self, path, kind):
         """When the last packet of a file's picture or sound is shown."""

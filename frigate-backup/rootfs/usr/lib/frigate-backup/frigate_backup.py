@@ -32,6 +32,7 @@ rclone.conf: every message passes through the Redactor first.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import http.client
 import json
@@ -78,9 +79,10 @@ CARD_LEAST = 5
 # A card's picture never changes, so one frame a second is enough, and one that
 # stands alone every so many lets a player start anywhere near.
 CARD_KEYFRAMES = 10
-# How long after an hour ended its video waits, when it would have a card, for
-# Frigate to answer and for its segments to stop arriving. After that it is made
-# without cards.
+# How long the video of an hour waits, when it would have a card, for Frigate to
+# answer and for its segments to stop arriving. After that it is made without
+# cards. It counts from when this application first finds the gap, not from the
+# end of the hour, which an outage can put days back.
 CARD_WAIT = dt.timedelta(hours=6)
 # How long a card can take to make before it is left out.
 CARD_TIMEOUT = 600
@@ -906,6 +908,9 @@ class Piece(typing.NamedTuple):
     start: int = 0
     # The codec of a card, which is no footage.
     card: str = ''
+    # Where in the file to stop, in seconds, or None for its end. `seconds` is
+    # then the same.
+    outpoint: float | None = None
 
     @classmethod
     def of(cls, path, inpoint=0, start=0):
@@ -925,6 +930,10 @@ class Piece(typing.NamedTuple):
     def length(self):
         """How long it lasts in the video."""
         return self.seconds - self.inpoint
+
+    def cut(self, seconds):
+        """Its first seconds alone."""
+        return self._replace(seconds=seconds, video=seconds, inpoint=0, outpoint=seconds)
 
 
 def joined_seconds(pieces):
@@ -1011,10 +1020,11 @@ class JoinedSegments:
             raise
         # A path in a list read from a pipe is taken as relative to the pipe,
         # unless it names its protocol.
-        listing = ''.join(
-            "file 'file:{}'\n".format(piece.path.replace("'", "'\\''"))
+        listing = self.header(pieces) + ''.join(
+            self._file(piece)
             + (f'inpoint {piece.inpoint}\n' if piece.inpoint else '')
-            + (f'duration {piece.seconds:.3f}\n' if piece.card else '')
+            + (f'outpoint {piece.outpoint:.3f}\n' if piece.outpoint else '')
+            + (f'duration {piece.seconds:.3f}\n' if piece.card or piece.outpoint else '')
             for piece in pieces
         )
         try:
@@ -1023,6 +1033,26 @@ class JoinedSegments:
         except OSError:
             # ffmpeg is gone already, and read says why.
             pass
+
+    @staticmethod
+    def _file(piece):
+        return "file 'file:{}'\n".format(piece.path.replace("'", "'\\''"))
+
+    @classmethod
+    def header(cls, pieces):
+        """What goes before the pieces in the list, for a video that starts
+        with a card.
+
+        The video's header is the first file's, and footage that carries no
+        parameter sets of its own is read with the ones there. So the first
+        file is always footage: a segment that stops before its first frame,
+        and gives its header and nothing else.
+        """
+        footage = next((piece for piece in pieces if not piece.card), None)
+        if not pieces[0].card or footage is None:
+            return ''
+        # Its first frames can come before 0, by as much as B-frames reorder.
+        return cls._file(footage) + 'outpoint -60\nduration 0\n'
 
     def __enter__(self):
         return self
@@ -1785,7 +1815,7 @@ class Backup:
     def waits_for_footage(self, hour, camera, reference, now):
         """Why the video of an hour with a gap waits for a later cycle, or
         None. An hour without one never does."""
-        if now - hour - HOUR >= CARD_WAIT or not self.expects_footage(hour, camera, now):
+        if not self.expects_footage(hour, camera, now):
             return None
         held = {n: size for n, (size, _) in self.local_segments(hour, camera, now).items()}
         try:
@@ -1796,14 +1826,15 @@ class Backup:
             return None
         return self.unsettled(hour, camera, now)
 
-    def add_cards(self, hour, camera, reference, held, pieces, zone, now, folder):
+    def add_cards(self, hour, camera, reference, held, pieces, zone, now, stack, between=None):
         """The pieces of an hour's video with a card for each gap, or None when
         the hour has none or none could be made.
 
         `pieces` is what the video is joined from without them, or None when it
         would be Frigate's clip. A card is as long as it takes for the footage
         after it to start at its own time, so that the video keeps the clock.
-        Whatever goes wrong here costs the cards and never the video.
+        `stack` closes the folder they are in once the video is made. `between`
+        is called after each card, as many of them can take minutes.
         """
         if not self.expects_footage(hour, camera, now):
             return None
@@ -1820,6 +1851,9 @@ class Backup:
         if unsettled:
             self.log.warning(f'The gaps of {key} are left out of its video, as {unsettled}')
             return None
+        folder = stack.enter_context(
+            tempfile.TemporaryDirectory(prefix='cards-', ignore_cleanup_errors=True)
+        )
         found = []
         # Where in the hour the video has got to.
         position = min(gaps[0][0], pieces[0].start)
@@ -1837,15 +1871,22 @@ class Backup:
                 codec = self.make_card(
                     pieces[0], near, path, end - position, self.card_text(hour, start, end, zone)
                 )
-            except BackupError as error:
+                card = Piece(path, end - position, end - position, start=start, card=codec)
+                if left:
+                    self.check_card(pieces[0] if found else None, card, left[0])
+            except Stopped:
+                raise
+            except Exception as error:  # noqa: BLE001 - a full disk, for one
                 self.log.warning(
                     f'The gap of {key} from {start} s to {end} s is left out of its video, as '
                     f'no card could be made for it: {error}'
                 )
-                continue
+            else:
+                found.append(card)
+                position = end
             self.beat()
-            found.append(Piece(path, end - position, end - position, start=start, card=codec))
-            position = end
+            if between:
+                between()
         if not any(piece.card for piece in found):
             return None
         cards = [piece for piece in found if piece.card]
@@ -2023,12 +2064,55 @@ class Backup:
             raise BackupError('the card has not the same streams')
         return codec
 
+    def pictures(self, path, *options):
+        """The pictures ffmpeg decodes from a file, as (seconds, checksum)."""
+        output = self.run_tool(
+            self.settings.ffmpeg, '-hide_banner', '-nostats', '-v', 'error', '-threads', '1',
+            '-i', path, '-map', '0:v:0', '-fps_mode', 'passthrough', '-noautoscale',
+            '-enc_time_base', 'demux', *options, '-f', 'framemd5', '-',
+        )
+        base = fraction((re.search(r'^#tb 0: (\S+)', output, re.M) or [None, ''])[1], (1, 1))
+        rows = [line.split(',') for line in output.splitlines() if line and line[0] != '#']
+        return [(int(row[2]) * base[0] / base[1], row[-1].strip()) for row in rows]
+
+    def check_card(self, first, card, after):
+        """Raises BackupError unless the footage after a card can be decoded.
+
+        Its bytes and its length can be right, and every one of its frames lost
+        all the same, when it is read with the parameter sets of the card. So
+        the start of the video's first segment, unless the card comes before
+        it, the card, and the start of the segment after it are joined as the
+        video will be. The tenth picture that segment shows by itself has to be
+        there after the card, the same to the last bit, which it is only when
+        the keyframe it builds on was decoded too. Not the first, as ffmpeg can
+        drop a picture or two where the stream changes. That it is there is
+        what counts, and not what ffmpeg says: it complains of a segment that
+        leans on the one before, and shows it right.
+        """
+        alone = self.pictures(after.path, '-frames:v', '10')
+        if not alone:
+            raise BackupError('the segment after it shows no picture by itself')
+        shown, picture = alone[-1]
+        lead = [first.cut(1)] if first else []
+        # A card repeats its first seconds.
+        pieces = [*lead, card.cut(min(card.seconds, CARD_KEYFRAMES)), after.cut(shown + 1)]
+        path = card.path + '.check.mp4'
+        with self.join_segments(pieces) as clip, open(path, 'wb') as file:
+            while chunk := clip.read(1 << 20):
+                file.write(chunk)
+        # Another segment can show the very same picture, in the dark.
+        start = len(lead) + pieces[-2].seconds / 2
+        found = any(when > start and what == picture for when, what in self.pictures(path))
+        os.unlink(path)
+        if not found:
+            raise BackupError('the footage after it could not be decoded')
+
     def join_segments(self, pieces):
         """The same clip made here, from the pieces given, to be read."""
         try:
             return JoinedSegments(self.settings.ffmpeg, pieces)
         except OSError as error:
-            raise BackupError(f'Could not run ffmpeg: {error!r}')
+            raise Unfit(f'Could not run ffmpeg: {error!r}')
 
     def stream_clip(self, hour, camera, destination, between=None, joined=None):
         """Streams the clip of one hour to the remote.
@@ -2055,6 +2139,8 @@ class Backup:
             except (OSError, http.client.HTTPException) as error:
                 raise BackupError(f'The clip of {camera} broke off at once: {error!r}')
             if not first:
+                if joined:
+                    raise Unfit(f'ffmpeg made an empty video for {camera}')
                 raise BackupError(f'Frigate sent an empty clip for {camera}')
             with tempfile.TemporaryFile() as errors:
                 process = self._start(
@@ -2188,7 +2274,8 @@ class Backup:
         return listing, sent, seconds
 
     def upload_video(
-        self, hour, camera, reference, zone, now, before_move=None, between=None, empty=()
+        self, hour, camera, reference, zone, now, before_move=None, between=None, empty=(),
+        between_cards=None,
     ):
         """Makes one hour's video, the same way for the live backup and the
         backfill, and returns its path, its size and its duration.
@@ -2198,6 +2285,8 @@ class Backup:
         checked, before it is moved to its own name, so that a restart can
         tell it is there. `between` is passed on to stream_clip. `empty` names
         the hour's segments known to hold nothing, for its duration.
+        `between_cards` is called after each card made for it, `between` when
+        there is none.
         """
         folder, name = video_name(hour, zone)
         video_folder = join(self.settings.remote, camera, folder)
@@ -2213,8 +2302,20 @@ class Backup:
                 f'{len(held)} that hold footage'
             )
             joined = self.pieces(hour, camera, reference, held, now)
-        with tempfile.TemporaryDirectory(prefix='cards-') as folder:
-            carded = self.add_cards(hour, camera, reference, held, joined, zone, now, folder)
+        # Whatever goes wrong with the cards costs the cards and never the video.
+        with contextlib.ExitStack() as stack:
+            try:
+                carded = self.add_cards(
+                    hour, camera, reference, held, joined, zone, now, stack,
+                    between_cards or between,
+                )
+            except Stopped:
+                raise
+            except Exception as error:  # noqa: BLE001 - a full disk, for one
+                self.log.warning(
+                    f'The gaps of {camera} {hour_id(hour)} are left out of its video: {error!r}'
+                )
+                carded = None
             ways = [carded, joined] if carded else [joined]
             for pieces in ways:
                 try:
@@ -2222,9 +2323,13 @@ class Backup:
                         hour, camera, temporary, reference, empty, between, pieces
                     )
                     break
-                except Unfit as error:
-                    # A card must never cost an hour its video.
-                    if pieces is not carded or not carded:
+                except Stopped:
+                    raise
+                except Exception as error:  # noqa: BLE001 - nor is it always Unfit
+                    # A remote that fails has nothing to do with the cards, and
+                    # the next try can have them.
+                    remote = isinstance(error, BackupError) and not isinstance(error, Unfit)
+                    if pieces is not carded or not carded or remote:
                         raise
                     self.log.warning(
                         f'The video of {camera} {hour_id(hour)} with its gaps as cards did '
@@ -2256,8 +2361,9 @@ class Backup:
             raise BackupError(f'{video} is not in the remote after the move')
         return video, sent, seconds
 
-    def consolidate(self, hour, camera, entry, now):
-        """Takes one hour as far towards done as it goes.
+    def consolidate(self, hour, camera, entry, now, between_cards=None):
+        """Takes one hour as far towards done as it goes. `between_cards` is
+        for upload_video.
 
         Returns True when a clip was streamed, so the caller can copy the open
         hours' new segments before the next one.
@@ -2294,8 +2400,17 @@ class Backup:
                 self.log.info(f'No recordings of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
                 entry['status'] = 'done'
                 return streamed
-            waits = self.waits_for_footage(hour, camera, reference, now)
+            waits = None
+            since = entry.get('waiting_since')
+            if not since or now - dt.datetime.fromisoformat(since) < CARD_WAIT:
+                try:
+                    waits = self.waits_for_footage(hour, camera, reference, now)
+                except Stopped:
+                    raise
+                except Exception as error:  # noqa: BLE001 - only the cards need it
+                    self.log.warning(f'Could not look for gaps in {key}: {error!r}')
             if waits:
+                entry.setdefault('waiting_since', now.isoformat())
                 self.log.info(f'The video of {key} waits, as it has a gap and {waits}')
                 return streamed
             self.log.info(f'Making the video of {camera} for {hour:%Y-%m-%d %H}:00 UTC')
@@ -2306,7 +2421,8 @@ class Backup:
                 self.save()
 
             video, sent, seconds = self.upload_video(
-                hour, camera, reference, zone, now, before_move, empty=empty - set(reference)
+                hour, camera, reference, zone, now, before_move, empty=empty - set(reference),
+                between_cards=between_cards,
             )
             entry.update(status='uploaded', seconds=round(seconds, 1))
             self.state['last_upload'] = now.isoformat()
@@ -2615,6 +2731,24 @@ class Backup:
         )
         self.save()
 
+    def copier(self, now, first, copy_failed, failed, clock):
+        """What long work calls as it goes, so that the open hours' new
+        segments are copied every interval, as the loop would have."""
+        last = now
+
+        def between():
+            nonlocal last
+            if not clock:
+                return
+            fresh = clock()
+            if fresh - last < dt.timedelta(minutes=self.settings.interval):
+                return
+            last = fresh
+            self.copy_open_hours(now, fresh, first, copy_failed, failed, clock)
+            self.beat()
+
+        return between
+
     def run_cycle(self, now, clock=None):
         """Runs one cycle and returns its errors.
 
@@ -2733,7 +2867,10 @@ class Backup:
                 continue
             streamed = False
             try:
-                streamed = self.consolidate(hour, camera, entry, now)
+                streamed = self.consolidate(
+                    hour, camera, entry, now,
+                    self.copier(now, first, copy_failed, failed, clock),
+                )
             except Stopped:
                 raise
             except Exception as error:  # noqa: BLE001 - one hour must not end the cycle
@@ -3127,20 +3264,7 @@ class Backup:
         if not progress:
             progress = self._start_backfill(now, zone)
         queue = progress['queue']
-        last = [now]
-
-        def between():
-            # During a backfilled video, the open hours' new segments are
-            # copied every interval, as the loop would have.
-            if not clock:
-                return
-            fresh = clock()
-            if fresh - last[0] < dt.timedelta(minutes=self.settings.interval):
-                return
-            last[0] = fresh
-            self.copy_open_hours(now, fresh, first, copy_failed, failed, clock)
-            self.beat()
-
+        between = self.copier(now, first, copy_failed, failed, clock)
         budget = dt.timedelta(minutes=self.settings.interval) / 2
         while queue:
             self._check_stop()
