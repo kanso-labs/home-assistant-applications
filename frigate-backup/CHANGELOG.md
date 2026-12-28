@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.4.1...frigate-backup-v0.4.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **frigate-backup:** raise the hourly videos notification once per lost hour ([#1417](https://github.com/kanso-labs/home-assistant-applications/issues/1417)) ([f0c0db9](https://github.com/kanso-labs/home-assistant-applications/commit/f0c0db96cfb60c5e76f0fc15f56fa564b96e03d2))
+
 ## [0.4.1](https://github.com/kanso-labs/home-assistant-applications/compare/frigate-backup-v0.4.0...frigate-backup-v0.4.1) (2026-12-10)
 
 
