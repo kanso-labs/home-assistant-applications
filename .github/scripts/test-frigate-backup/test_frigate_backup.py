@@ -237,7 +237,7 @@ class SupervisorHandler(Quiet):
         body = json.loads(self.rfile.read(length) or b'null')
         self.server.owner.calls.append(('POST', self.path, body))
         self.server.owner.headers.append(self.headers.get('Authorization'))
-        self.reply(200, b'[]')
+        self.reply(self.server.owner.refuse or 200, b'[]')
 
 
 class FakeSupervisor(Server):
@@ -250,6 +250,8 @@ class FakeSupervisor(Server):
         self.language = 'en'
         self.time_zone = ZONE
         self.answer = None
+        # The code every POST is answered with, when it is not taken.
+        self.refuse = None
         super().__init__(SupervisorHandler)
 
     def posts(self, path):
@@ -656,14 +658,14 @@ class FailedClip(BackupTest):
         self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID])
         self.assertIn('front_door at 2026-12-06 10:00 (gave up', created[0]['message'])
         self.assertIn('10-second segments are safe in', created[0]['message'])
-        # And it is left alone from then on, while the notification is raised
-        # again every cycle, as long as no video has been made since.
+        # And it is left alone from then on, and the notification is not
+        # raised again.
         self.frigate.mode = 'ok'
         self.backup().run_cycle(at('2026-12-07T14:12:00'))
         self.assertEqual(len(self.frigate.requests), 1)
         self.assertEqual(len(self.remote_segments(thirteen)), 3)
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
-        self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID] * 2)
+        self.assertEqual([c['notification_id'] for c in created], [fb.VIDEO_NOTIFICATION_ID])
 
         # The next hour's video works, and the hour given up on is still
         # named, since its segments are still all there is of it.
@@ -672,8 +674,9 @@ class FailedClip(BackupTest):
         self.assertEqual(self.backup().run_cycle(at('2026-12-07T15:10:00')), [])
         self.assertTrue(os.path.exists(self.video(at('2026-12-07T14:00:00'))))
         self.assertEqual(self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), [])
+        self.assertIn('front_door 2026-12-06T13', self.state()['video_trouble'])
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
-        self.assertIn('front_door at 2026-12-06 10:00 (gave up', created[-1]['message'])
+        self.assertEqual(len(created), 1)
 
         # Once its segments are past the retention, the notification goes.
         self.backup().run_cycle(at('2027-01-05T14:10:00'))
@@ -1116,6 +1119,112 @@ class Rendering(BackupTest):
         self.assertIn('camera_0 at 2026-12-06 14:30 (', videos[1])
 
 
+class OncePerHour(BackupTest):
+    """The notification about hourly videos is raised once for each hour."""
+
+    KEY = 'front_door 2026-12-06T{}'
+
+    def created(self):
+        return [
+            body for body in self.supervisor.posts('/core/api/services/persistent_notification/create')
+            if body['notification_id'] == fb.VIDEO_NOTIFICATION_ID
+        ]
+
+    def dismissed(self):
+        return self.supervisor.posts('/core/api/services/persistent_notification/dismiss')
+
+    def report(self, minute, **trouble):
+        """One cycle's report, from a fresh start, with `trouble` as the hours
+        to name: h13=why for 13:00."""
+        backup = self.backup()
+        backup.state['video_trouble'] = {
+            self.KEY.format(hour[1:]): why for hour, why in trouble.items()
+        }
+        now = at('2026-12-07T15:00:00') + dt.timedelta(minutes=minute)
+        backup.report(now, [])
+        backup.save()
+
+    def test_a_new_hour_raises_it_and_one_gone_does_not(self):
+        self.report(0, h12=fb.GAVE_UP)
+        self.report(2, h12=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 1)
+        # Another hour raises it, naming both.
+        self.report(4, h12=fb.GAVE_UP, h13=fb.GAVE_UP)
+        self.report(6, h12=fb.GAVE_UP, h13=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 2)
+        self.assertIn('09:00 (gave up', self.created()[1]['message'])
+        self.assertIn('10:00 (gave up', self.created()[1]['message'])
+        # One going does not, and the last one going dismisses it, once.
+        self.report(8, h13=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 2)
+        self.assertEqual(self.dismissed(), [])
+        self.report(10)
+        self.report(12)
+        self.assertEqual(len(self.created()), 2)
+        self.assertEqual(self.dismissed(), [{'notification_id': fb.VIDEO_NOTIFICATION_ID}])
+
+    def test_a_failure_nobody_expected_given_up_on_is_told_once(self):
+        self.report(0, h13='TypeError: odd')
+        self.report(2, h13=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 1)
+
+    def test_an_hour_that_comes_and_goes_is_told_again_only_when_given_up_on(self):
+        # Each video of its camera that works withdraws it, and its next try
+        # fails again.
+        self.report(0, h13='TypeError: odd')
+        for minute in range(2, 10, 4):
+            self.report(minute)
+            self.report(minute + 2, h13='TypeError: odd')
+        self.assertEqual(len(self.created()), 1)
+        self.assertEqual(len(self.dismissed()), 1)
+        self.report(10, h13=fb.GAVE_UP)
+        self.report(12, h13=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 2)
+        self.assertIn('(gave up', self.created()[1]['message'])
+
+    def test_a_call_home_assistant_refuses_is_made_again(self):
+        self.supervisor.refuse = 502
+        self.report(0, h13=fb.GAVE_UP)
+        self.report(2, h13=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 2)
+        self.supervisor.refuse = None
+        self.report(4, h13=fb.GAVE_UP)
+        self.report(6, h13=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 3)
+        self.assertEqual(self.output.getvalue().count('Told Home Assistant the hourly videos'), 1)
+
+    def left_by_0_4_1(self, told):
+        state = {
+            'hours': {},
+            'video_trouble': {self.KEY.format('13'): fb.GAVE_UP},
+            'videos_notified': told,
+        }
+        with open(os.path.join(self.data, 'state.json'), 'w', encoding='utf-8') as file:
+            json.dump(state, file)
+
+    def test_after_the_update_an_hour_already_told_is_not_told_again(self):
+        self.left_by_0_4_1(True)
+        self.report(0, h13=fb.GAVE_UP)
+        self.report(2, h13=fb.GAVE_UP)
+        self.assertEqual(self.created(), [])
+        self.report(4, h13=fb.GAVE_UP, h14=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 1)
+        self.report(6)
+        self.assertEqual(len(self.dismissed()), 1)
+
+    def test_after_the_update_an_hour_never_told_is(self):
+        self.left_by_0_4_1(False)
+        self.report(0, h13=fb.GAVE_UP)
+        self.assertEqual(len(self.created()), 1)
+
+    def test_hours_past_the_retention_are_forgotten(self):
+        self.report(0, h13=fb.GAVE_UP)
+        self.report(2)
+        self.assertEqual(self.state()['videos_told'], {self.KEY.format('13'): 'withdrawn'})
+        self.report(60 * 24 * 31)
+        self.assertEqual(self.state()['videos_told'], {})
+
+
 class Retention(BackupTest):
     def test_once_a_day_what_is_older_goes_and_empty_folders_with_it(self):
         now = at('2026-12-06T13:00:00')
@@ -1412,10 +1521,10 @@ class Interrupted(BackupTest):
         self.assertIn('segments are safe in', created[0]['message'])
         self.assertIsNone(self.sensor()['attributes']['failing_since'])
 
-        # Raised again each cycle while it applies, after a restart too.
+        # Not raised again while it applies, after a restart either.
         self.backup().run_cycle(at('2026-12-06T14:11:00'))
         created = self.supervisor.posts('/core/api/services/persistent_notification/create')
-        self.assertEqual(len(created), 2)
+        self.assertEqual(len(created), 1)
         self.assertEqual(self.supervisor.posts('/core/api/services/persistent_notification/dismiss'), [])
 
         # The retry makes the video, and the notification is dismissed.
@@ -3009,8 +3118,9 @@ class Backfill(BackupTest):
         progress = state['backfill']
         self.assertEqual(progress['status'], 'finished')
         failed = [f'front_door 2026-12-06T{hour}' for hour in hours]
-        # Version 0.3.0 never wrote it.
+        # Version 0.3.0 never wrote either.
         progress.pop('rechecked', None)
+        state.pop('videos_told', None)
         progress.update(done=3 - len(failed), failed=failed, notified=True)
         state['video_trouble'] = {key: fb.BACKFILL_FAILED for key in failed}
         state['videos_notified'] = True
@@ -3034,8 +3144,8 @@ class Backfill(BackupTest):
             self.state()['video_trouble'],
             {f'front_door 2026-12-06T{hour}': fb.BACKFILL_FAILED for hour in ('10', '11')},
         )
-        self.assertNotIn('09:00', self.videos()[-1]['message'])
-        self.assertIn('front_door at 2026-12-06 07:00', self.videos()[-1]['message'])
+        # The hours left were told of before the update.
+        self.assertEqual(self.videos(), [])
         # The backfill's notification is raised again, in place, as it is now.
         message = self.finished()[-1]['message']
         self.assertIn('No video could be made of 2 hours,', message)

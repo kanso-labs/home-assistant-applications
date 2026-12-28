@@ -1099,6 +1099,13 @@ class Backup:
             self.log.warning(f'Could not read {self.state_path}, starting over: {error}')
             state = {}
         state.setdefault('hours', {})
+        if 'videos_told' not in state:
+            # Up to 0.4.1 the notification about hourly videos was raised every
+            # cycle, with every hour it had to name, so those are told already.
+            state['videos_told'] = {
+                key: 'named' for key in state.get('video_trouble') or {}
+                if state.get('videos_notified')
+            }
         return state
 
     def save(self):
@@ -3114,8 +3121,8 @@ class Backup:
         remote, because copies of segments fail or because Frigate has stopped
         writing them, raises one notification. Hourly videos that have stopped
         being made, while their segments are safe in the remote, raise
-        another, of their own: an hour given up on, or a failure this
-        application does not know, which waiting will not fix.
+        another, of their own, once for each hour: an hour given up on, or a
+        failure this application does not know, which waiting will not fix.
         """
         state = self.state
         if errors:
@@ -3152,7 +3159,7 @@ class Backup:
             )
 
         videos = state.get('video_trouble') or {}
-        if videos:
+        if self.untold_videos(now, videos):
             # An error nobody expected is named as it is, in English, as the
             # log has it.
             hours = '; '.join(
@@ -3161,7 +3168,7 @@ class Backup:
                 )
                 for k, why in sorted(videos.items(), key=lambda i: (i[0].rsplit(' ', 1)[1], i[0]))
             )
-            self._notify(
+            if self._notify(
                 VIDEO_NOTIFICATION_ID,
                 'videos_notified',
                 self.text('videos_title'),
@@ -3169,8 +3176,9 @@ class Backup:
                     'videos', count=len(videos), hours=hours, remote=self.settings.remote
                 ),
                 'Told Home Assistant the hourly videos are failing',
-            )
-        else:
+            ):
+                state['videos_told'].update(dict.fromkeys(videos, 'named'))
+        elif not videos:
             self._dismiss(
                 VIDEO_NOTIFICATION_ID,
                 'videos_notified',
@@ -3209,9 +3217,40 @@ class Backup:
         except HA_ERRORS as error:
             self.log.warning(f'Could not update {ENTITY_ID}: {error}')
 
+    def untold_videos(self, now, videos):
+        """Whether the notification about hourly videos has an hour to name
+        that Home Assistant has not been told of.
+
+        It is raised for each hour once, rather than every cycle: a lost hour
+        stays lost, so raising it again says nothing new, and would undo the
+        user dismissing it. A restart of Home Assistant clears it too, and it
+        is not raised again for that either.
+
+        `videos_told` in the state holds the hours told of: 'named', or
+        'withdrawn' once an hour is no longer named. An hour withdrawn while it
+        was still being tried can fail again each time another video of its
+        camera works, which is not news. It being given up on is, since the
+        user last saw it withdrawn.
+        """
+        told = self.state['videos_told']
+        cutoff = floor_hour(now) - dt.timedelta(days=self.settings.retention_days)
+        for key in [k for k in told if k not in videos]:
+            told[key] = 'withdrawn'
+            if parse_hour(key.rsplit(' ', 1)[1]) + HOUR <= cutoff:
+                del told[key]
+        return any(
+            key not in told or (told[key] == 'withdrawn' and why in KEPT)
+            for key, why in videos.items()
+        )
+
     def _notify(self, notification_id, flag, title, message, first):
-        """Raises a notification, again every cycle while it applies, under
-        the same id, so it comes back after Home Assistant restarts."""
+        """Raises a notification, replacing one under the same id, and returns
+        whether Home Assistant took it.
+
+        The one about footage is raised again every cycle while it applies, so
+        it comes back after Home Assistant restarts. The one about hourly
+        videos is raised once for each hour; see untold_videos.
+        """
         try:
             self.home_assistant(
                 'POST',
@@ -3224,10 +3263,11 @@ class Backup:
             )
         except HA_ERRORS as error:
             self.log.warning(f'Could not raise the notification {notification_id}: {error}')
-            return
+            return False
         if not self.state.get(flag):
             self.log.warning(first)
         self.state[flag] = True
+        return True
 
     def _dismiss(self, notification_id, flag, done):
         if not self.state.get(flag):

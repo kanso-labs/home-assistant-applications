@@ -477,14 +477,18 @@ the hour is not tried again. One whose files Frigate has deleted too stays a
 failure, since nothing then tells why its video failed. When an hour is given up
 on a day after it ended, or a video fails in a way the application does not
 recognize, which the log then shows with a traceback, it raises a second
-notification, **Frigate Backup is not making hourly videos**. It names the
-hours, says their 10-second segments are safe in the remote, and comes back
-every cycle like the first. An hour that failed in a way the application does
-not recognize stops being named once a video of that camera is made again, or
-once the hour is no longer being tried. An hour given up on stops being named
-about when its segments are past the retention. A camera stops being named when
-it is no longer backed up. The notification is dismissed when no hour is left to
-name, or once `consolidate_hourly` is turned off.
+notification, **Frigate Backup is not making hourly videos**. It names the hours
+and says their 10-second segments are safe in the remote. Unlike the first, it
+is raised once for each hour, not every cycle: dismissed, it stays dismissed
+until another hour is lost, and then names every hour still without its video.
+Home Assistant forgets its notifications when it restarts, and this one does not
+come back for that either. The log says when an hour was given up on, and why
+its video failed. An hour that failed in a way the application does not
+recognize stops being named once a video of that camera is made again, or once
+the hour is no longer being tried. An hour given up on stops being named about
+when its segments are past the retention. A camera stops being named when it is
+no longer backed up. The notification is dismissed when no hour is left to name,
+or once `consolidate_hourly` is turned off.
 
 `backfill_status` is `off` while the option is off and the backfill has not
 begun, `waiting` once it is on and before the first cycle that leaves it time,
@@ -499,10 +503,12 @@ application writes its notifications in Home Assistant's own language, the one
 set under **Settings** > **System** > **General**. Brazilian Portuguese and
 English are written so far, and any other language gets English. The language is
 read when the application starts, and again in every cycle that raises a
-notification, so a change reaches the next one without a restart. A notification
-already shown is replaced in place, in the new language. When Home Assistant
-does not answer, the last language it gave is kept, and English is used until it
-has given one. An answer that names no language gets English.
+notification, so a change reaches the next one without a restart. The
+notification that the backup is failing is replaced in place, in the new
+language, while the one about hourly videos stays as it was until it names
+another hour. When Home Assistant does not answer, the last language it gave is
+kept, and English is used until it has given one. An answer that names no
+language gets English.
 
 Dates and times are in Home Assistant's time zone, the one the hourly videos are
 named in, so an hour a notification names is the file you will find in the
