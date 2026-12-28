@@ -2718,6 +2718,7 @@ class Backup:
             if gone and len(gone) == len(remote):
                 if self.deleted_by_design(hour, camera, entry, now):
                     entry['status'] = 'kept'
+                    self.keep_start(hour, camera)
                     self.log.info(
                         f'Frigate has deleted all of {key}, so it has no video; its {len(gone)} '
                         f'segment(s) stay in {segments} until the retention deletes them'

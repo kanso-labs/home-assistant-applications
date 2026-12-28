@@ -269,7 +269,8 @@ seconds are at the start of the next hour's video. When the next hour has no
 footage, they are at the end of this one's instead. When the next hour's video
 fails, that segment goes back up to the folder of its own hour under
 `segments/`, and is deleted again once that video is made. If it never is, the
-segment stays there until the retention deletes it.
+segment stays there until the retention deletes it. If Frigate deletes that
+segment before the next hour's video is made, those seconds are left out.
 
 While an hour is open, a segment that is shorter on Frigate's disk than in the
 remote, as a power cut can leave it, is not copied over the whole one.
@@ -291,6 +292,8 @@ no video.
   so its videos hold what it recorded, one stretch after the other. So does an
   hour older than the days Frigate keeps everything for,
   `record.continuous.days` in its configuration.
+- An hour that Frigate has deleted segments of since they were copied gets no
+  cards, as the remote still has that footage.
 - An hour with a gap waits until Frigate has been up for ten minutes and no
   segment of the hour is less than ten minutes old, so that none still on its
   way is taken for missing. Six hours after the gap was first found it stops

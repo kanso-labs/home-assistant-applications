@@ -4457,6 +4457,20 @@ class FootageLoss(RealSegments):
         self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
         self.assertEqual(self.state()['video_trouble'], {})
 
+    def test_the_segment_that_runs_into_an_hour_frigate_deleted_is_put_back(self):
+        # An alert that ends as the hour does. The 12:00 video is made while
+        # 13:00 still has footage, so it ends at the hour.
+        self.crossing()
+        self.recorded(at('2026-12-06T13:00:06'), 4)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.TWELVE)), 594, delta=0.3)
+        self.assertEqual(self.remote_segments(self.TWELVE), [])
+        self.assertEqual(len(self.deleted_by_frigate()), 4)
+        for now in ('2026-12-06T14:10:00', '2026-12-07T14:12:00'):
+            self.assertEqual(self.backup().run_cycle(at(now)), [])
+        self.assertEqual(self.remote_segments(self.TWELVE), ['59.56.mp4'])
+        self.assertEqual(self.state()['video_trouble'], {})
+
     def test_an_hour_gone_from_disk_that_frigate_still_lists_is_a_failure(self):
         # As when its disk is not mounted, or the camera records everything.
         for continuous in (False, True):
