@@ -21,7 +21,7 @@ tests.
 1. Add this repository to your Home Assistant instance.
 2. Install the "llama.cpp" application.
 3. Check that the machine has room for the model. The default one is a 2.7 GB
-   download, needs about 6 GB free on the disk to start it, and takes a few GB
+   download, needs about 6 GB free on the disk to start it, and takes about 5 GB
    of memory. See Choosing a model below.
 4. Start it, and follow the **Log** tab.
 5. Connect Home Assistant to it, as described below.
@@ -72,7 +72,9 @@ names the context size. A larger one takes more memory, in proportion.
 **Reasoning** is off because a voice assistant is waited for. With it on, a
 model writes hundreds of words to itself before the first word of an answer,
 which on a processor can take a minute or more. `auto` leaves the choice to the
-model's own template, which for most reasoning models means on.
+model's own template, which for most reasoning models means on. The chat page
+has a setting of its own beside the model's name, and thinks unless that is off,
+whatever this option says.
 
 **Parallel requests** is one because two answers at once each run at half the
 speed. The others wait their turn. Each one more takes the memory of another
@@ -136,8 +138,14 @@ are larger, slower and only a little better.
 the prompt cache. Measured with this application, on an amd64 machine held to
 four threads:
 
-_The table is still being measured, and is filled in before this application is
-released._
+| Model                | Context size | After one question | After 30 different ones |
+| -------------------- | ------------ | ------------------ | ----------------------- |
+| Qwen3.5 4B, `Q4_K_M` | `8192`       | 4.3 GB             | 5.2 GB at most          |
+| Qwen3.5 4B, `Q4_K_M` | `16384`      | 5.0 GB             | not measured            |
+
+It stops growing once the prompt cache is full, which here took five questions
+with a different device list each. Part of it is the model's file as Linux keeps
+it in memory, which it can take back: 3.1 GB of the 5.2 GB was not.
 
 At each start the log adds up the model, its context and the prompt cache, and
 compares them with the memory available. **If they do not fit, it warns and
@@ -150,8 +158,11 @@ parallel requests: for the default model, 131072 tokens take about 5 GB.
 
 **On a slow processor, reading is what takes the time.** The instructions and
 the device list of a home are thousands of tokens, and a small computer reads
-them in the tens of tokens a second, so the first answer can take minutes.
-Exposing fewer devices helps as much as a smaller model does.
+them in the tens of tokens a second, so the first answer can take minutes. In
+the same measurement, a home of 100 devices was 2,800 tokens. The first question
+took 83 seconds to read, and the next one, with the devices already in the
+prompt cache, took one. Exposing fewer devices helps as much as a smaller model
+does.
 
 ### A model of your own
 
