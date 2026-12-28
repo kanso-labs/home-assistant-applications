@@ -143,12 +143,17 @@ class FrigateHandler(Quiet):
             if frigate.mode == 'down':
                 return self.reply(503, b'{}')
             camera = parts[2]
-            after = int(urllib.parse.parse_qs(query)['after'][0])
+            after, before = (
+                int(urllib.parse.parse_qs(query)[key][0]) for key in ('after', 'before')
+            )
             hour = fb.floor_hour(dt.datetime.fromtimestamp(after, UTC))
             frigate.asked.append((camera, fb.hour_id(hour)))
-            seconds, _ = frigate.clip_for(camera, int(hour.timestamp()), whole=True)
-            tracked = seconds and (camera, fb.hour_id(hour)) not in frigate.untracked
-            body = [{'id': f'{after}.0-abcdef', 'start_time': after}] if tracked else []
+            if frigate.recordings_answer is not None:
+                return self.reply(*frigate.recordings_answer)
+            body = [
+                {'id': f'{begins}.0-abcdef', 'start_time': float(begins), 'end_time': ends}
+                for begins, ends, _ in frigate.rows(camera, after, before)
+            ]
             return self.reply(200, json.dumps(body).encode())
         # /api/<camera>/start/<start>/end/<end>/clip.mp4
         if len(parts) == 8 and parts[-1] == 'clip.mp4':
@@ -208,6 +213,12 @@ class FakeFrigate(Server):
         # longer knows, and those its recordings were asked for.
         self.untracked = set()
         self.asked = []
+        # When each segment on disk that the database has not starts, and each
+        # one in the database that is not on disk.
+        self.unlisted = set()
+        self.ghosts = set()
+        # The code and the body it answers for its recordings, when not its own.
+        self.recordings_answer = None
         super().__init__(FrigateHandler)
 
     def sizes(self, camera, hour):
@@ -215,26 +226,39 @@ class FakeFrigate(Server):
         names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
         return [(n, os.path.getsize(os.path.join(folder, n))) for n in names]
 
+    def rows(self, camera, start, end):
+        """The database's recordings between two times, as (start, end, path):
+        one for each file, unless `untracked`, `unlisted` or `ghosts` says
+        otherwise."""
+        found = []
+        for hour in (start // 3600 - 1, start // 3600, start // 3600 + 1):
+            when = dt.datetime.fromtimestamp(hour * 3600, UTC)
+            if (camera, fb.hour_id(when)) in self.untracked:
+                continue
+            folder = os.path.join(self.recordings, f'{when:%Y-%m-%d}', f'{when:%H}', camera)
+            begun = {
+                hour * 3600 + int(name[:2]) * 60 + int(name[3:5])
+                for name, _ in self.sizes(camera, when) if fb.SEGMENT_NAME.fullmatch(name)
+            }
+            begun |= {s for s in self.ghosts if s // 3600 == hour}
+            for begins in sorted(begun - self.unlisted):
+                path = os.path.join(folder, time.strftime('%M.%S.mp4', time.gmtime(begins)))
+                piece = fb.Piece.of(path)
+                ends = begins + (piece.seconds if piece else 10)
+                if begins <= end and ends >= start:
+                    found.append((begins, ends, path))
+        return found
+
     def join(self, camera, start, end):
         """The clip Frigate 0.18's recording_clip makes: the same choice of
         segments, inpoint, outpoint and command."""
         listing = ''
-        for hour in (start // 3600 - 1, start // 3600, start // 3600 + 1):
-            when = dt.datetime.fromtimestamp(hour * 3600, UTC)
-            for name, _ in self.sizes(camera, when):
-                path = os.path.join(
-                    self.recordings, f'{when:%Y-%m-%d}', f'{when:%H}', camera, name
-                )
-                begins = hour * 3600 + int(name[:2]) * 60 + int(name[3:5])
-                piece = fb.Piece.of(path)
-                ends = begins + (piece.seconds if piece else 10)
-                if not (start <= begins <= end or start <= ends <= end):
-                    continue
-                listing += f"file '{path}'\n"
-                if begins < start:
-                    listing += f'inpoint {int(start - begins)}\n'
-                if ends > end:
-                    listing += f'outpoint {int(end - begins)}\n'
+        for begins, ends, path in self.rows(camera, start, end):
+            listing += f"file '{path}'\n"
+            if begins < start:
+                listing += f'inpoint {int(start - begins)}\n'
+            if ends > end:
+                listing += f'outpoint {int(end - begins)}\n'
         return subprocess.run(
             [
                 'ffmpeg', '-hide_banner', '-v', 'quiet', '-protocol_whitelist', 'pipe,file',
@@ -3567,12 +3591,17 @@ class EmptySegments(RealSegments):
         self.assertEqual(self.state()['video_trouble'], {self.KEY: fb.GAVE_UP})
         self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 60)
 
-    def test_segments_deleted_after_they_were_copied_are_kept(self):
+    def test_segments_deleted_after_they_were_copied_are_left_out(self):
         self.recorded(self.THIRTEEN, 60, empty=(10,))
         self.backup().run_cycle(at('2026-12-06T13:30:00'))
         for name in ('00.00.mp4', '00.10.mp4', '03.00.mp4', '04.00.mp4', '05.00.mp4'):
             os.unlink(self.local(name))
-        self.refused('5 segment(s) of front_door 2026-12-06T13 are no longer', kept=59)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 540, delta=1)
+        self.assertEqual(
+            self.remote_segments(self.THIRTEEN),
+            ['00.00.mp4', '00.10.mp4', '03.00.mp4', '04.00.mp4', '05.00.mp4'],
+        )
 
     def test_a_segment_that_runs_into_the_hour_is_in_its_video(self):
         # Frigate's clip of 12:00 ends at the hour, 4 s into this one.
@@ -3709,14 +3738,14 @@ class EmptySegments(RealSegments):
         self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
         self.assertFalse(os.path.exists(self.video(at('2026-12-06T15:00:00'))))
 
-    def test_an_hour_frigate_thinned_since_is_left_alone(self):
+    def test_an_hour_frigate_thinned_since_gets_a_video_of_the_rest(self):
         self.recorded(self.THIRTEEN, 30, empty=(10,))
         self.left_by_0_4_1()
-        os.unlink(os.path.join(self.recordings, '2026-12-06', '13', 'front_door', '00.30.mp4'))
+        os.unlink(self.local('00.30.mp4'))
         self.assertEqual(self.backup().run_cycle(at('2026-12-08T10:05:00')), [])
-        self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
-        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 30)
-        self.assertEqual(self.state()['video_trouble'], {self.KEY: fb.GAVE_UP})
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 280, delta=1)
+        self.assertEqual(self.remote_segments(self.THIRTEEN), ['00.30.mp4'])
+        self.assertEqual(self.state()['video_trouble'], {})
         self.assertEqual(self.state()['rejoin'], {})
 
     def test_that_try_ends_after_three_failures(self):
@@ -4050,7 +4079,9 @@ class MissingFootage(RealSegments):
         for i in range(12):
             os.unlink(self.local(f'{33 + i // 6}.{i % 6}0.mp4'))
         self.recording_on()
-        self.refused('12 segment(s) of front_door 2026-12-06T13 are no longer', kept=360)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 3480, delta=2)
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 12)
         self.assertNotIn('without footage', self.output.getvalue())
 
     def test_a_card_never_stands_where_the_hour_before_reaches(self):
@@ -4318,6 +4349,36 @@ class FootageLoss(RealSegments):
         self.assertEqual(self.state()['video_trouble'], {self.KEY: fb.GAVE_UP})
         self.assertEqual(self.remote_segments(self.TWELVE), ['59.56.mp4'])
 
+    def fails_once(self):
+        self.crossing()
+        self.recorded(at('2026-12-06T13:00:06'), 60)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:10:00')), [])
+        self.frigate.mode = 'fail'
+        self.assertEqual(len(self.backup().run_cycle(at('2026-12-06T14:10:00'))), 1)
+        self.frigate.mode = 'ok'
+        self.assertEqual(self.remote_segments(self.TWELVE), ['59.56.mp4'])
+
+    def test_the_segment_put_back_goes_once_the_next_video_is_made(self):
+        self.fails_once()
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:12:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 606, delta=0.3)
+        self.assertFalse(os.path.exists(self.remote('segments', '2026-12-06', '12')))
+
+    def test_the_segment_put_back_stays_when_a_video_lacks_it(self):
+        before = os.path.join(self.recordings, '2026-12-06', '12', 'front_door', '59.56.mp4')
+        for lacking in ('its own hour', 'the next hour'):
+            with self.subTest(lacking):
+                self.setUp()
+                self.fails_once()
+                if lacking == 'its own hour':
+                    os.unlink(self.video(self.TWELVE))
+                else:
+                    before = before.replace(before.split('/recordings/')[0], self.root)
+                    os.unlink(before)
+                self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:12:00')), [])
+                self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+                self.assertEqual(self.remote_segments(self.TWELVE), ['59.56.mp4'])
+
     def test_the_end_of_an_hour_before_one_already_given_up_on(self):
         self.crossing()
         self.recorded(at('2026-12-06T13:00:06'), 60)
@@ -4342,16 +4403,136 @@ class FootageLoss(RealSegments):
 
     # Segments that changed on Frigate's disk after they were copied.
 
-    def test_segments_frigate_deleted_since_are_kept(self):
-        # Few enough for the size and the length to pass.
-        self.recorded(self.THIRTEEN, 60)
-        self.backup().run_cycle(at('2026-12-06T13:30:00'))
-        for name in ('02.00.mp4', '05.10.mp4', '07.20.mp4'):
-            os.unlink(self.local(name))
-        self.refused('3 segment(s) of front_door 2026-12-06T13 are no longer', kept=60)
+    def deleted_by_frigate(self, *reviews):
+        """What the hourly cleanup of Frigate 0.18.4 does to the segments on
+        disk of a camera that records alerts and detections alone: those that
+        overlap none of `reviews`, as (start, end) in seconds of 13:00, with 5 s
+        more at each end, go. record/cleanup.py deletes each file as it finds
+        it, oldest first, and all their rows after that. Returns their names."""
+        gone = []
+        for name, _ in self.frigate.sizes('front_door', self.THIRTEEN):
+            begins = int(name[:2]) * 60 + int(name[3:5])
+            if not any(begins <= end + 5 and begins + 10 >= start - 5 for start, end in reviews):
+                os.unlink(self.local(name))
+                gone.append(name)
+        return gone
+
+    def alerts(self):
+        """Two alerts, copied while they were open. record/maintainer.py keeps
+        what overlaps one until 40 s after its last activity, which is when it
+        closes, with that activity as its end."""
+        reviews = ((300, 480), (1200, 1330))
+        for start, end in reviews:
+            self.recorded(self.THIRTEEN + dt.timedelta(seconds=start - 10), (end + 50 - start) // 10)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:30:00')), [])
+        return self.deleted_by_frigate(*reviews)
+
+    def test_a_camera_that_records_only_alerts_gets_its_videos(self):
+        copied = 23 + 18
+        gone = self.alerts()
+        self.assertEqual(
+            gone, ['08.10.mp4', '08.20.mp4', '08.30.mp4', '22.20.mp4', '22.30.mp4', '22.40.mp4']
+        )
+        for now in ('2026-12-06T14:10:00', '2026-12-06T14:12:00', '2026-12-07T14:12:00'):
+            self.assertEqual(self.backup().run_cycle(at(now)), [])
+        self.assertAlmostEqual(
+            self.seconds(self.video(self.THIRTEEN)), (copied - len(gone)) * 10, delta=1
+        )
+        # What the video has not stays, with no notice.
+        self.assertEqual(self.remote_segments(self.THIRTEEN), gone)
+        self.assertEqual(
+            self.supervisor.posts('/core/api/services/persistent_notification/create'), []
+        )
+        # The checks of Frigate's clip would let some of it be missing.
         self.assertEqual(self.frigate.requests, [])
 
-    def test_segments_frigate_deletes_while_the_video_is_made_are_kept(self):
+    def test_an_hour_an_alert_only_ran_into_has_no_video_and_no_notice(self):
+        self.recorded(self.THIRTEEN, 3)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:10:00')), [])
+        gone = self.deleted_by_frigate()
+        self.assertEqual(len(gone), 3)
+        for now in ('2026-12-06T14:10:00', '2026-12-07T14:12:00'):
+            self.assertEqual(self.backup().run_cycle(at(now)), [])
+        self.assertEqual(self.remote_segments(self.THIRTEEN), gone)
+        self.assertFalse(os.path.exists(self.video(self.THIRTEEN)))
+        self.assertEqual(self.state()['video_trouble'], {})
+
+    def test_an_hour_gone_from_disk_that_frigate_still_lists_is_a_failure(self):
+        # As when its disk is not mounted, or the camera records everything.
+        for continuous in (False, True):
+            with self.subTest(continuous=continuous):
+                self.setUp()
+                self.recorded(self.THIRTEEN, 3)
+                self.backup().run_cycle(at('2026-12-06T13:10:00'))
+                self.deleted_by_frigate()
+                if continuous:
+                    self.frigate.configs = {'front_door': MissingFootage.CONTINUOUS}
+                else:
+                    self.frigate.ghosts = {int(self.THIRTEEN.timestamp())}
+                self.refused('3 segment(s) of front_door 2026-12-06T13 are no longer', kept=3)
+
+    def test_an_alert_with_a_segment_cut_short_is_refused(self):
+        self.alerts()
+        stat = os.stat(self.local('06.00.mp4'))
+        os.truncate(self.local('06.00.mp4'), stat.st_size // 2)
+        os.utime(self.local('06.00.mp4'), (stat.st_mtime, stat.st_mtime))
+        self.refused('1 segment(s) of front_door 2026-12-06T13 are no longer', kept=41)
+
+    def test_a_stop_before_the_deletion_still_leaves_what_the_video_has_not(self):
+        gone = self.alerts()
+        backup = self.backup()
+        rclone = backup.rclone
+
+        def stopping(*args, **kwargs):
+            if args[0] in ('delete', 'purge'):
+                raise fb.Stopped
+            return rclone(*args, **kwargs)
+
+        backup.rclone = stopping
+        backup.run_cycle(at('2026-12-06T14:10:00'))
+        self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+        self.assertEqual(len(self.remote_segments(self.THIRTEEN)), 41)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:12:00')), [])
+        self.assertEqual(self.remote_segments(self.THIRTEEN), gone)
+
+    def test_an_hour_refused_before_the_update_gets_its_video(self):
+        """By 0.5.0, whose checks a short alert fails, or by a version that
+        wanted every segment, and still being tried or given up on."""
+        waiting = {
+            'hours': {self.KEY: {
+                'status': 'pending', 'attempts': 9, 'next_try': '2026-12-06T22:00:00+00:00',
+            }},
+        }
+        given_up = {
+            'cursor': '2026-12-08T09', 'hours': {}, 'rejoin': {}, 'videos_notified': True,
+            'video_trouble': {self.KEY: fb.GAVE_UP},
+        }
+        for left, now in ((waiting, '2026-12-06T22:01:00'), (given_up, '2026-12-08T10:05:00')):
+            with self.subTest(left):
+                self.setUp()
+                gone = self.alerts()
+                with open(os.path.join(self.data, 'state.json'), encoding='utf-8') as file:
+                    state = {**json.load(file), **left}
+                # Which those versions did not write.
+                state.pop('rejoin_listed')
+                if left is waiting:
+                    state['cursor'] = '2026-12-06T13'
+                with open(os.path.join(self.data, 'state.json'), 'w', encoding='utf-8') as file:
+                    json.dump(state, file)
+                self.assertEqual(self.backup().run_cycle(at(now)), [])
+                self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+                self.assertEqual(self.remote_segments(self.THIRTEEN), gone)
+                self.assertEqual(self.state()['video_trouble'], {})
+
+    def test_an_hour_given_up_on_for_another_reason_is_left_alone(self):
+        self.recorded(self.THIRTEEN, 12)
+        EmptySegments.left_by_0_4_1(self)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-08T10:05:00')), [])
+        self.assertEqual(self.frigate.requests, [])
+        self.assertEqual(self.state()['rejoin'], {})
+        self.assertEqual(self.state()['video_trouble'], {self.KEY: fb.GAVE_UP})
+
+    def test_a_segment_frigate_deletes_while_the_video_is_made_is_kept(self):
         self.recorded(self.THIRTEEN, 60)
         self.backup().run_cycle(at('2026-12-06T13:30:00'))
         join = self.frigate.join
@@ -4362,6 +4543,53 @@ class FootageLoss(RealSegments):
 
         self.frigate.join = thinning
         self.refused('1 segment(s) of front_door 2026-12-06T13 are no longer', kept=60)
+        # The next try knows of it.
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:12:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 590, delta=1)
+        self.assertEqual(self.remote_segments(self.THIRTEEN), ['02.00.mp4'])
+
+    # Frigate's database and its disk do not agree.
+
+    def test_segments_frigates_database_lacks_are_in_the_video(self):
+        self.recorded(self.THIRTEEN, 60)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        start = int(self.THIRTEEN.timestamp())
+        self.frigate.unlisted = {start + 300, start + 310}
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 600, delta=1)
+        self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+
+    def test_the_segment_that_runs_into_an_hour_and_the_database_lacks(self):
+        self.crossing()
+        self.recorded(at('2026-12-06T13:00:06'), 60)
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T13:10:00')), [])
+        self.frigate.unlisted = {int(self.THIRTEEN.timestamp()) - 4}
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 606, delta=0.3)
+
+    def test_a_recording_with_no_file_does_not_end_the_video(self):
+        # Never copied, as Frigate deleted it before this application started.
+        # Up to a tenth of an hour after it would not be missed.
+        self.recorded(self.THIRTEEN, 60)
+        os.unlink(self.local('09.10.mp4'))
+        self.frigate.ghosts = {int(self.THIRTEEN.timestamp()) + 550}
+        self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+        self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 590, delta=1)
+
+    def test_an_ordinary_hour_does_not_depend_on_frigates_list(self):
+        for answer in (
+            None, (500, b'{}'), (200, b'[]'), (200, b'{}'), (200, b'['), (200, b'[1]'),
+            (200, b'[{"start_time": null}]'),
+        ):
+            with self.subTest(answer):
+                self.setUp()
+                self.recorded(self.THIRTEEN, 12)
+                self.backup().run_cycle(at('2026-12-06T13:30:00'))
+                self.frigate.recordings_answer = answer
+                self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
+                self.assertEqual(len(self.frigate.requests), 1)
+                self.assertTrue(os.path.exists(self.video(self.THIRTEEN)))
+                self.assertEqual(self.remote_segments(self.THIRTEEN), [])
 
     def test_a_segment_cut_short_does_not_replace_the_whole_one(self):
         self.recorded(self.THIRTEEN, 60)
@@ -4412,6 +4640,31 @@ class FootageLoss(RealSegments):
         self.changes(one, one)
         self.assertEqual(self.backup().run_cycle(at('2026-12-06T14:10:00')), [])
         self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+
+    def test_a_camera_that_switches_codec_is_kept(self):
+        h265 = self.encode(
+            '-g', '10', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params',
+            'log-level=none:repeat-headers=1', source='testsrc2=size=640x360:rate=10',
+        )
+        for first, second in ((self.real, h265), (h265, self.real)):
+            with self.subTest(h265_first=first is h265):
+                self.setUp()
+                self.changes(first, second)
+                self.refused('changed 5 min 0 s into 2026-12-06T13', kept=60)
+
+    def test_a_change_back_to_the_first_header_is_checked(self):
+        """The settings in between are in the stream, where they take the place
+        of those in the header of the video, which are not said again."""
+        one = self.encode('-g', '10', *MissingFootage.HEADER_ONLY)
+        other = self.encode(
+            '-g', '10', '-c:v', 'libx265', '-preset', 'medium', '-x265-params',
+            'log-level=none:open-gop=0:bframes=0:repeat-headers=1',
+        )
+        self.changes(one, other)
+        self.real = one
+        self.recorded(self.THIRTEEN + dt.timedelta(minutes=10), 6)
+        self.backup().run_cycle(at('2026-12-06T13:32:00'))
+        self.refused('changed 10 min 0 s into 2026-12-06T13', kept=66)
 
     def test_h265_that_ends_the_hour_before_with_another_header_is_kept(self):
         self.real = self.encode('-g', '10', *MissingFootage.HEADER_ONLY)
@@ -4497,6 +4750,23 @@ class FootageLoss(RealSegments):
         self.assertEqual(backup.run_cycle(at('2026-12-06T14:16:00')), [])
         self.assertAlmostEqual(self.seconds(self.video(self.THIRTEEN)), 610, delta=1)
         self.assertEqual(self.remote_segments(self.THIRTEEN), [])
+
+    def test_a_segment_that_has_only_just_arrived_is_not_lost(self):
+        self.recorded(self.THIRTEEN, 60)
+        self.backup().run_cycle(at('2026-12-06T13:30:00'))
+        join = self.frigate.join
+        now = at('2026-12-06T14:10:00')
+
+        def arriving(*args):
+            # Its file is seconds old, too young to be copied.
+            path = self.segment(self.THIRTEEN + dt.timedelta(minutes=30), written=now, size=0)
+            with open(path, 'wb') as file:
+                file.write(self.real)
+            os.utime(path, (now.timestamp(), now.timestamp()))
+            return join(*args)
+
+        self.frigate.join = arriving
+        self.refused('1 segment(s) of front_door 2026-12-06T13 arrived while', kept=60)
 
     def test_a_wait_begun_under_a_clock_set_ahead_begins_again(self):
         self.frigate.configs = {'front_door': MissingFootage.CONTINUOUS}

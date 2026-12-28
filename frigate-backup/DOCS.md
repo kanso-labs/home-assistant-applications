@@ -217,14 +217,14 @@ remote, never the whole tree. Ten minutes after an hour ends, it:
 
 1. asks Frigate for the hour, at
    `/api/<camera>/start/<start>/end/<end>/clip.mp4`, which Frigate builds from
-   its own recordings without re-encoding them, unless the hour has
-   [missing footage](#missing-footage) or [empty segments](#empty-segments);
+   its own recordings without re-encoding them, unless the application has to
+   [make the video itself](#empty-segments);
 2. streams it straight to the remote, without writing it to disk;
 3. checks that the remote holds every byte sent, that the video is at least 90%
    the size of the hour's segments, and that it lasts at least 80% as long as
    they do, reading the duration from the video as it streams;
-4. only then deletes the hour's segments from the remote, permanently, skipping
-   Google Drive's trash, since the video holds the same footage.
+4. only then deletes from the remote the segments the video holds, permanently,
+   skipping Google Drive's trash, since the video holds the same footage.
 
 The video is uploaded as `11h.mp4.partial`, and moved to `11h.mp4` only once it
 has passed every check, so a file without `.partial` is always a whole hour. A
@@ -242,24 +242,34 @@ log says so; they stay until the retention deletes them.
 The size and the duration would not show a few segments missing, so an hour also
 keeps its segments, and gets no video, when:
 
-- one of them is no longer on Frigate's disk as it was copied, because Frigate
-  or you deleted it since, or a power cut emptied it or cut it short. The remote
-  then has the only copy. This is checked before the video is made and again
-  before it is accepted;
+- one of them is not on Frigate's disk as it was copied, because a power cut
+  emptied it or cut it short. The remote then has the only whole copy. This is
+  checked before the video is made and again before it is accepted;
 - one of them cannot be read, since Frigate's clip would end there;
 - the camera's encoding settings changed within the hour, and what it recorded
   after that cannot be decoded in one video with what came before. That happens
-  only with H.265 from a camera that leaves its parameters out of the stream.
-  The application decodes the start of the footage after such a change to know.
+  when the camera is switched between H.264 and H.265, and with H.265 from a
+  camera that leaves its parameters out of the stream. The application decodes
+  the start of the footage after such a change to know.
 
 A segment that arrives while its hour's video is being made is not lost either:
 the video is refused, and made again with it.
+
+Segments that Frigate, or you, deleted since they were copied do not keep the
+hour from its video. With a camera that records only alerts and detections, as
+Frigate does by default, that is most hours: Frigate keeps up to 40 seconds more
+than it needs until an alert is over, and deletes them within the hour. The
+video is made of the segments still on Frigate's disk, and only those are
+deleted from the remote. The others stay under `segments/` until the retention
+deletes them, and nothing is raised. An hour Frigate deleted all of in that way
+has no video.
 
 The last segment of an hour usually runs a few seconds into the next, and those
 seconds are at the start of the next hour's video. When the next hour has no
 footage, they are at the end of this one's instead. When the next hour's video
 fails, that segment goes back up to the folder of its own hour under
-`segments/`, and stays there until the retention deletes it.
+`segments/`, and is deleted again once that video is made. If it never is, the
+segment stays there until the retention deletes it.
 
 While an hour is open, a segment that is shorter on Frigate's disk than in the
 remote, as a power cut can leave it, is not copied over the whole one.
@@ -319,6 +329,13 @@ left out when the camera does not record continuously. The video starts with the
 end of the last segment of the hour before, when that one runs into the hour, as
 Frigate's own clip does.
 
+It makes the video the same way when Frigate has deleted some of the hour's
+segments since they were copied, and when Frigate's database and its disk do not
+hold the same segments of the hour, as after a crash or a restored database.
+Frigate's clip lacks a segment its database does not know, and ends at one that
+is not on the disk. When Frigate does not answer what its database holds, its
+clip is used as usual.
+
 The segments in the remote are deleted only once that video is known to hold
 them all, so besides the reasons [above](#how-an-hour-becomes-one-video), they
 are kept when:
@@ -335,11 +352,11 @@ backup or the backfill, and does not count in the checks or in the sensor's
 `newest_segment`. Any that version 0.4.1 or an earlier one copied go with their
 hour's segments.
 
-Those versions gave up on such hours. After the update, each one still named in
-the notification **Frigate Backup is not making hourly videos** is tried again,
-one a cycle, if Frigate still has every segment of it that the remote has. One
-that fails is tried again six hours later, and one that fails three times, or
-that Frigate has deleted part of, stays as it was.
+Those versions gave up on such hours, and versions up to 0.5.0 on some that
+Frigate had deleted segments of. After the update, each one still named in the
+notification **Frigate Backup is not making hourly videos** is tried again, one
+a cycle, if Frigate still has segments of it. One that fails is tried again six
+hours later, and one that fails three times stays as it was.
 
 ### Catching up, and restarts
 
