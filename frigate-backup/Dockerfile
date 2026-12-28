@@ -22,9 +22,9 @@ ARG RCLONE_VERSION=1.76.1
 ARG SIGNING_KEY=FBF737ECE9F8AB18604BD2AC93935E02FF3B54FA
 
 # tzdata is what names the hourly videos in Home Assistant's time zone. ffmpeg
-# joins the segments of an hour that has an empty one, which Frigate's own clip
-# stops at. gnupg
-# checks the signature on rclone's checksums, and is removed again afterwards.
+# joins the segments of an hour that has a gap or an empty one, and encodes the
+# picture shown for the gap, whose text is in Cantarell. gnupg checks the
+# signature on rclone's checksums, and is removed again afterwards.
 RUN \
   if [ "${BUILD_ARCH}" = "aarch64" ]; then ARCH="arm64"; \
   elif [ "${BUILD_ARCH}" = "amd64" ]; then ARCH="amd64"; \

@@ -218,7 +218,7 @@ remote, never the whole tree. Ten minutes after an hour ends, it:
 1. asks Frigate for the hour, at
    `/api/<camera>/start/<start>/end/<end>/clip.mp4`, which Frigate builds from
    its own recordings without re-encoding them, unless the hour has
-   [empty segments](#empty-segments);
+   [missing footage](#missing-footage) or [empty segments](#empty-segments);
 2. streams it straight to the remote, without writing it to disk;
 3. checks that the remote holds every byte sent, that the video is at least 90%
    the size of the hour's segments, and that it lasts at least 80% as long as
@@ -239,6 +239,40 @@ once an hour, so a stuck hour is not downloaded and uploaded again every cycle.
 An hour that still has no video a day after it ended keeps its segments, and the
 log says so; they stay until the retention deletes them.
 
+### Missing footage
+
+When a camera that Frigate records continuously has nothing for part of an hour,
+because the camera, Frigate or the server was off, that part of the video is a
+black picture that says **Missing footage** and when, such as 13:33–13:35. The
+text is in Portuguese when Home Assistant is set to Brazilian Portuguese, and in
+English otherwise. The video is then an hour long and keeps the clock: what
+happened at 13:40 is 40 minutes into `13h.mp4`, to within a few seconds. This
+covers the start and the end of an hour too. An hour with no footage at all has
+no video.
+
+- A gap counts when it is longer than 5 seconds. Below that it is only how
+  Frigate names its segments, to the second.
+- A camera that records only on motion, alerts or detections has gaps by design,
+  so its videos hold what it recorded, one stretch after the other. So does an
+  hour older than the days Frigate keeps everything for,
+  `record.continuous.days` in its configuration.
+- An hour with a gap waits until Frigate has been up for ten minutes and no
+  segment of the hour is less than ten minutes old, so that none still on its
+  way is taken for missing. After six hours it stops waiting, and the gap is
+  left out.
+
+The application makes such a video itself, as for
+[empty segments](#empty-segments) below. Only the black picture is encoded, for
+ten seconds that are then repeated. The footage is copied as it is, and the
+checks count only the footage.
+
+The picture has to match the camera's stream. Where it cannot, the gap is left
+out, the log says why, and the video is made without it. That is so for:
+
+- H.265 recorded with Frigate's `apple_compatibility`;
+- sound that is not AAC, or has more than two channels;
+- a video that is neither H.264 nor H.265, or is in one of their rarer formats.
+
 ### Empty segments
 
 When Frigate or the server stops abruptly, as in a power cut, Frigate can be
@@ -248,9 +282,10 @@ clip of the hour ends at the first one, whatever comes after it.
 So when an hour has an empty segment, or the hour before ends with one, the
 application makes the video itself. ffmpeg joins the segments that hold footage,
 read from Frigate's recordings folder, the same way Frigate does: without
-re-encoding them, and without writing to disk. The video leaves the gap out, so
-it is shorter than an hour. It starts with the end of the last segment of the
-hour before, when that one runs into the hour, as Frigate's own clip does.
+re-encoding them. The gap shows as [missing footage](#missing-footage), or is
+left out when the camera does not record continuously. The video starts with the
+end of the last segment of the hour before, when that one runs into the hour, as
+Frigate's own clip does.
 
 The segments in the remote are deleted only once that video is known to hold
 them all, so they are kept, and the video is not made, when:
@@ -585,8 +620,9 @@ This application is new rather than a port. Its shape follows the other
 applications in this repository.
 
 [FFmpeg](https://ffmpeg.org/), as Alpine Linux packages it, joins the segments
-of the hours that have empty ones. That build is licensed under the GPL and the
-LGPL.
+of the hours that have a gap or empty ones, and encodes the picture shown for a
+gap. That build is licensed under the GPL and the LGPL. The picture's text is
+set in [Cantarell](https://cantarell.gnome.org/), licensed under the OFL-1.1.
 
 rclone is developed by
 [Nick Craig-Wood and its contributors](https://github.com/rclone/rclone) and is

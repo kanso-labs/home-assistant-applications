@@ -3946,6 +3946,8 @@ class MissingFootage(RealSegments):
 
     def test_the_text_follows_home_assistants_language(self):
         zone = zoneinfo.ZoneInfo(ZONE)
+        # ffmpeg takes any other font when this one is not there.
+        self.assertTrue(os.path.isfile(self.backup().settings.font))
         for language, what in (('en', 'Missing footage'), ('pt-BR', 'Sem gravação')):
             self.supervisor.language = language
             backup = self.backup()

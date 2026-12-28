@@ -10,7 +10,9 @@ Every cycle, a few minutes apart, this:
    only then deletes that hour's segments from the remote, copying the open
    hours' new segments again between one video and the next. Frigate's clip
    stops at the first empty segment, so an hour with one is joined here, by
-   ffmpeg, from the segments on Frigate's disk that hold anything;
+   ffmpeg, from the segments on Frigate's disk that hold anything. So is one
+   with a stretch that a camera recording all the time has nothing of, which
+   shows as a card that says so, and keeps the video on the clock;
 3. once a day, deletes through the remote's trash the videos and segments of
    its own layout that are past the retention, judged by the dates in their
    names and counted back from the newest hour the remote holds;

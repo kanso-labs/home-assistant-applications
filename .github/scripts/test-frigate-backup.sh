@@ -86,8 +86,9 @@ current=$((now / 3600 * 3600))
 readonly now current
 
 # Frigate's layout: recordings/<date>/<hour>/<camera>/<minute>.<second>.mp4,
-# in UTC, each file written as its ten seconds end. Two minutes of each of the
-# last three hours but one, and a segment still being written.
+# in UTC, each file written as its ten seconds end. Two minutes of the hour three
+# back, all of the one after it, a minute of this one, and a segment still being
+# written.
 cat > "${work}/bin/segments.py" << 'PYTHON'
 import os, shutil, subprocess, sys
 now, current = int(sys.argv[1]), int(sys.argv[2])
@@ -106,7 +107,7 @@ def place(start, written, empty=False):
         shutil.copy('/tmp/segment.mp4', path)
     os.utime(path, (written, written))
 for hour in (current - 3 * 3600, current - 2 * 3600):
-    for i in range(12):
+    for i in range(12 if hour == current - 3 * 3600 else 360):
         # Two empty ones, as an abrupt stop leaves them.
         place(hour + 10 * i, hour + 10 * i + 10, hour == current - 3 * 3600 and i in (4, 5))
 for i in range(6):
@@ -124,10 +125,16 @@ import http.server, json, os, subprocess, tempfile, time
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/api/config':
-            body = json.dumps({'cameras': {'front_door': {}}}).encode()
+            record = {'enabled': True, 'continuous': {'days': 7}}
+            body = json.dumps({'cameras': {'front_door': {'record': record}}}).encode()
             self.send_response(200)
             self.end_headers()
             self.wfile.write(body)
+            return
+        if self.path == '/api/stats':
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"service": {"uptime": 86400}}')
             return
         parts = self.path.split('/')
         camera, start = parts[2], int(float(parts[4]))
@@ -261,17 +268,16 @@ duration() {
     ffprobe -v error -show_entries format=duration -of csv=p=0 "${1/${work}/}"
 }
 for hour in $((current - 3 * 3600)) $((current - 2 * 3600)); do
-  # The first hour has two empty segments of its twelve.
-  held=120
-  if [[ "${hour}" -eq $((current - 3 * 3600)) ]]; then held=100; fi
+  # The first hour has two empty segments of its twelve and nothing after them,
+  # all of which its video shows as cards.
   video="$(video_path "${hour}")"
   name="${video#"${work}/backup/"}"
   if [[ -s "${video}" ]]; then
     seconds="$(duration "${video}")"
-    if awk -v s="${seconds}" -v held="${held}" 'BEGIN { exit !(s >= held - 5 && s <= held + 5) }'; then
-      pass "${name} holds the hour's ${held} seconds of footage (${seconds} s)"
+    if awk -v s="${seconds}" 'BEGIN { exit !(s >= 3595 && s <= 3605) }'; then
+      pass "${name} lasts the whole hour (${seconds} s)"
     else
-      fail "${name} lasts ${seconds} s, not the hour's ${held} seconds of footage"
+      fail "${name} lasts ${seconds} s, not the whole hour"
     fi
   else
     fail "${name} was not uploaded"
@@ -283,6 +289,18 @@ for hour in $((current - 3 * 3600)) $((current - 2 * 3600)); do
     pass "no segments of $(hour_id "${hour}") are left in the remote"
   fi
 done
+
+if grep -q 'has 2 gap(s) without footage' <<< "${logs}"; then
+  pass 'the hour with gaps has a card for each'
+else
+  fail 'the hour with gaps has no cards'
+fi
+clips="$(docker logs "${prefix}-frigate" 2>&1 | grep -c 'clip of')"
+if [[ "${clips}" -eq 1 ]]; then
+  pass 'the hour without a gap is the one clip Frigate was asked for'
+else
+  fail "Frigate was asked for ${clips} clips, not 1"
+fi
 
 segments="${work}/backup/Frigate/segments/$(date -u -d "@${current}" +%Y-%m-%d/%H)/front_door"
 count="$(find "${segments}" -name '*.mp4' 2> /dev/null | wc -l)"
