@@ -645,6 +645,13 @@ changes, and its bumps arrive here without those notes. A rule in
 Authentik's patches still automerge while no feature release is waiting, since
 Renovate folds them into the minor while one is.
 
+Nor does a minor of Tailscale. For many people it is the only way in to their
+Home Assistant, so a release that breaks it locks them out of the place they
+would repair it from. A rule in `.github/renovate.json` holds its minors and
+majors by name, and links upstream's changelog in the pull request, which
+arrives without notes. Its patches automerge as Authentik's do, so while a minor
+waits, a patch waits inside it: do not leave one open for long.
+
 **Authentik ships one feature release at a time.** It migrates a database last
 run by its own feature release or the one before, and refuses anything older
 with `Major version skips are not allowed`. Home Assistant installs only the
