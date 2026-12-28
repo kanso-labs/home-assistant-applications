@@ -178,7 +178,7 @@ is 'a stop during a download is not a failure' "${code}" 0
 logged 'its progress was logged' 'Downloading Some-Q4_K_M.gguf: .* of 200.1 kB, 49%'
 if pgrep -f "is-stuck/resolve" > /dev/null; then fail 'curl is stopped with it'; else pass 'curl is stopped with it'; fi
 start '{model: "owner/is-stuck"}'
-if tail -n 1 "${work}/requests" | grep -q 'bytes=[1-9]'; then pass 'the next start carries on'; else fail 'the next start carries on'; fi
+if [[ "$(tail -n 1 "${work}/requests")" == *bytes=[1-9]* ]]; then pass 'the next start carries on'; else fail 'the next start carries on'; fi
 
 echo 'Secrets'
 fresh

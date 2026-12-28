@@ -23,4 +23,7 @@ trap - TERM
 # llama-server never calls the Supervisor, so it is not given the token.
 unset SUPERVISOR_TOKEN HASSIO_TOKEN
 
-exec /app/llama-server "${arguments[@]}"
+# Upstream's build looks for its libraries in the folder it is started from,
+# which its own image sets, and s6-overlay starts a service in the service's.
+cd /app || exit 1
+exec ./llama-server "${arguments[@]}"

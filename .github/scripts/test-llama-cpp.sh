@@ -118,6 +118,7 @@ start() {
 }
 healthy() { [[ "$(docker inspect -f '{{.State.Health.Status}}' "${app}")" == 'healthy' ]]; }
 stopped() { [[ "$(docker inspect -f '{{.State.Running}}' "${app}")" == 'false' ]]; }
+settled() { healthy || stopped; }
 exit_code() { docker inspect -f '{{.State.ExitCode}}' "${app}"; }
 logs() { docker logs "${app}" 2>&1; }
 # Everything the application logs, over every container, for the secrets check.
@@ -144,7 +145,8 @@ readonly tools='{"tools": [{"type": "function", "function": {"name": "HassTurnOn
 echo 'Starting llama.cpp for the first time'
 options 'test/stories-dropped:F32'
 start
-if ! wait_for 180 healthy; then
+wait_for 180 settled || true
+if ! healthy; then
   fail 'the health check never reported llama-server healthy'
   logs | tail -50
   exit 1

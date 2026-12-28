@@ -17,6 +17,18 @@ PORT, FOLDER, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 TOKEN = 'hf_TESTTOKEN0123456789012345678901234567'
 seen = set()
 
+# Every repository's files, read once, so that a request only ever names an
+# entry here and never a path on the disk.
+REPOSITORIES = {}
+for owner in os.scandir(FOLDER):
+    for repository in os.scandir(owner.path):
+        contents = REPOSITORIES[f'{owner.name}/{repository.name}'] = {}
+        for parent, _, names in os.walk(repository.path):
+            for name in names:
+                full = os.path.join(parent, name)
+                with open(full, 'rb') as file:
+                    contents[os.path.relpath(full, repository.path)] = file.read()
+
 
 def first(key):
     if key in seen:
@@ -54,30 +66,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_file(repository, name, allowed)
 
     def list_files(self, repository, allowed):
-        folder = os.path.join(FOLDER, repository)
         # Hugging Face answers 401, not 404, for a repository that is not there.
-        if not os.path.isdir(folder) or (repository.endswith('-private') and not allowed):
+        if repository not in REPOSITORIES or (repository.endswith('-private') and not allowed):
             return self.answer(401)
         if repository.endswith('-busy') and first(self.path):
             return self.answer(503)
         files = []
-        for parent, _, names in os.walk(folder):
-            for name in names:
-                full = os.path.join(parent, name)
-                with open(full, 'rb') as file:
-                    data = file.read()
-                oid = hashlib.sha256(data).hexdigest()
-                if repository.endswith('-corrupt'):
-                    oid = '0' * 64
-                files.append(
-                    {
-                        'type': 'file',
-                        'path': os.path.relpath(full, folder),
-                        'size': len(data),
-                        'lfs': {'oid': oid},
-                    }
-                )
-        files.sort(key=lambda file: file['path'])
+        for name, data in sorted(REPOSITORIES[repository].items()):
+            oid = hashlib.sha256(data).hexdigest()
+            if repository.endswith('-corrupt'):
+                oid = '0' * 64
+            files.append({'type': 'file', 'path': name, 'size': len(data), 'lfs': {'oid': oid}})
         if repository.endswith('-huge'):
             files[0]['size'] = 10**15
         self.answer(200, json.dumps(files).encode())
@@ -87,8 +86,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # who has not accepted its terms.
         if repository.endswith(('-gated', '-private')) and not allowed:
             return self.answer(401)
-        with open(os.path.join(FOLDER, repository, name), 'rb') as file:
-            data = file.read()
+        data = REPOSITORIES.get(repository, {}).get(name)
+        if data is None:
+            return self.answer(404)
         start = 0
         if self.headers.get('Range'):
             start = int(self.headers['Range'].removeprefix('bytes=').rstrip('-'))
