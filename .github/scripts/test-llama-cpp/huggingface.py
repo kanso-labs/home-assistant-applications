@@ -29,6 +29,13 @@ for owner in os.scandir(FOLDER):
                 with open(full, 'rb') as file:
                     contents[os.path.relpath(full, repository.path)] = file.read()
 
+# Every address there is, by its lowercase form. A redirect names one of these
+# and nothing out of the request.
+ADDRESSES = {}
+for repository, contents in REPOSITORIES.items():
+    for address in [f'api/models/{repository}/tree/main', *(f'{repository}/resolve/main/{name}' for name in contents)]:
+        ADDRESSES[address.lower()] = address
+
 
 def first(key):
     if key in seen:
@@ -59,11 +66,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         path = self.path.split('?')[0].strip('/')
         # Hugging Face sends a repository named in another case to its own name.
-        for repository in REPOSITORIES:
-            at = path.lower().find(repository.lower())
-            if at >= 0 and path[at : at + len(repository)] != repository:
-                self.answer(307, headers={'Location': f'/{path[:at]}{repository}{path[at + len(repository) :]}'})
-                return
+        known = ADDRESSES.get(path.lower())
+        if known and known != path:
+            self.answer(307, headers={'Location': f'/{known}'})
+            return
         if path.startswith('api/models/'):
             repository = path.removeprefix('api/models/').removesuffix('/tree/main')
             self.list_files(repository, allowed)
