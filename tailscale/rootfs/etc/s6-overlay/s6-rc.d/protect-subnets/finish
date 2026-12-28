@@ -1,0 +1,13 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Removes the rules, then takes down the S6 supervision tree
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+
+for network in $(protected_networks); do
+  protect_network del "${network}" || true
+done
+take_down "$@"

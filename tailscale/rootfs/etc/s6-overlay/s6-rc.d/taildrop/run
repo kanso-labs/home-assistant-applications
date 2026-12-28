@@ -1,0 +1,9 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Moves files sent with Taildrop to the share folder
+# ==============================================================================
+mkdir -p /share/taildrop
+exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+  tailscale file get --verbose --loop /share/taildrop

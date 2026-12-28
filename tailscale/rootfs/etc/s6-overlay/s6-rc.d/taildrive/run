@@ -1,0 +1,35 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Shares Home Assistant's folders with Taildrive
+# ==============================================================================
+declare folders wanted shared folder
+
+folders=$(bashio::config 'taildrive' | jq -r 'keys[]')
+wanted=$(bashio::config 'taildrive' | jq -r 'to_entries[] | select(.value) | .key')
+
+if ! tailscale status --json --peers=false \
+  | jq -e '.Self.CapMap // {} | has("drive:share")' > /dev/null; then
+  if bashio::var.has_value "${wanted}"; then
+    bashio::exit.nok "This tailnet's policy does not let this device share folders. See \"Option: taildrive\" in the documentation."
+  fi
+  exit 0
+fi
+
+# Two header lines, then a share a line, its name first.
+shared=$(tailscale drive list | tail -n +3 | awk '{ print $1 }')
+
+# Only the folders this application names are its to stop sharing.
+for folder in ${shared}; do
+  if grep -Fxq -- "${folder}" <<< "${folders}" && ! grep -Fxq -- "${folder}" <<< "${wanted}"; then
+    bashio::log.info "No longer sharing /${folder}"
+    tailscale drive unshare "${folder}"
+  fi
+done
+for folder in ${wanted}; do
+  if ! grep -Fxq -- "${folder}" <<< "${shared}"; then
+    bashio::log.info "Sharing /${folder}"
+    tailscale drive share "${folder}" "/${folder}"
+  fi
+done

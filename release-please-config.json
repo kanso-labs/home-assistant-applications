@@ -350,6 +350,15 @@
         }
       ]
     },
+    "tailscale": {
+      "component": "tailscale",
+      "extra-files": [
+        {
+          "path": "config.yaml",
+          "type": "generic"
+        }
+      ]
+    },
     "tautulli": {
       "component": "tautulli",
       "extra-files": [

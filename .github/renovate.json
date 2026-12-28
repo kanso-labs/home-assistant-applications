@@ -4,6 +4,12 @@
     "rarlab": {
       "defaultRegistryUrlTemplate": "https://www.rarlab.com/rar_add.htm",
       "format": "html"
+    },
+    "tailscale": {
+      "defaultRegistryUrlTemplate": "https://pkgs.tailscale.com/stable/?mode=json",
+      "transformTemplates": [
+        "{\"releases\": [{\"version\": \"v\" & TarballsVersion}], \"sourceUrl\": \"https://github.com/tailscale/tailscale\"}"
+      ]
     }
   },
   "customManagers": [
@@ -170,6 +176,7 @@
         "qbittorrent-nox",
         "raydak-labs/configarr",
         "rclone/rclone",
+        "tailscale/tailscale",
         "traefik/traefik"
       ],
       "semanticCommitType": "fix"
@@ -198,6 +205,13 @@
       "description": "Authentik numbers its releases by date, so Renovate reads a feature release such as 2026.8 to 2026.11 as a minor, although upstream treats each one as a major and opens its notes with breaking changes. Its bumps also arrive without those notes. So a feature release waits for a person, as a major does. It follows the preset's automerge rule, as every rule in this file does, so it wins. Patches still automerge while no feature release is waiting, since Renovate folds them into the minor while one is. Merge each one before the next ships: Authentik will not migrate a database more than one feature release old, and a waiting pull request moves to the newest release when another lands, which would skip one.",
       "matchDepNames": ["ghcr.io/goauthentik/server"],
       "matchUpdateTypes": ["minor"]
+    },
+    {
+      "automerge": false,
+      "changelogUrl": "https://tailscale.com/changelog",
+      "description": "For many people Tailscale is the only way in to their Home Assistant, so a release that breaks it locks them out of the place they would repair it from. Its bumps also arrive without upstream's notes, which its GitHub releases do not carry. So a minor or a major waits for a person to read the changelog this links. It follows the preset's automerge rule, so it wins. Patches still automerge while neither is waiting, since Renovate folds them into the minor while one is.",
+      "matchDepNames": ["tailscale/tailscale"],
+      "matchUpdateTypes": ["major", "minor"]
     },
     {
       "description": "Immich expects its server and its machine learning to be the same version, so a new release moves both applications in one pull request. That pull request releases both, the one intended exception to one application per pull request.",

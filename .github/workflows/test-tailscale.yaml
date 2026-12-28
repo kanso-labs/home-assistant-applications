@@ -1,0 +1,67 @@
+name: Test Tailscale
+
+# What Tailscale does to the host's network, and what a tailnet can reach
+# through it, no build or lint can see. The test boots the image against a
+# Headscale of its own, never a real tailnet, and under the AppArmor profile it
+# ships with, so it runs only when the application, the test or this workflow
+# changes.
+on:
+  pull_request:
+    paths:
+      - .github/scripts/test-tailscale.sh
+      - .github/workflows/test-tailscale.yaml
+      - tailscale/**
+  push:
+    branches:
+      - main
+    paths:
+      - .github/scripts/test-tailscale.sh
+      - .github/workflows/test-tailscale.yaml
+      - tailscale/**
+
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: test-tailscale-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  tailnet:
+    name: Test the tailnet
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The community app whose data this one takes over.
+      # renovate: datasource=github-releases depName=hassio-addons/app-tailscale
+      COMMUNITY_VERSION: 'v0.32.3'
+      # renovate: datasource=docker depName=headscale/headscale
+      HEADSCALE_VERSION: 'v0.29.9'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # amd64, the runner's own architecture, since the test boots the image.
+      - name: Build the image
+        run: |
+          docker build --build-arg BUILD_ARCH=amd64 --build-arg BUILD_VERSION=test \
+            -t tailscale-test tailscale
+
+      # As Supervisor loads it, under the name the file gives it.
+      - name: Load the AppArmor profile
+        run: sudo apparmor_parser --replace tailscale/apparmor.txt
+
+      - name: Test the tailnet
+        env:
+          APPARMOR: tailscale
+        run: ./.github/scripts/test-tailscale.sh tailscale-test
+
+      # A denial can hide in something the test does not look at.
+      - name: Check that the profile denied nothing
+        if: ${{ !cancelled() }}
+        run: |
+          denied="$(sudo dmesg | grep 'apparmor="DENIED"' | grep 'profile="tailscale"' || true)"
+          echo "${denied:-Nothing was denied}"
+          [[ -z "${denied}" ]]

@@ -31,6 +31,7 @@
   "seadexerr": "1.1.8",
   "seerr": "1.3.8",
   "sonarr": "1.2.11",
+  "tailscale": "0.1.0",
   "tautulli": "1.0.3",
   "tdarr": "1.4.0",
   "traefik": "1.1.4",

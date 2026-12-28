@@ -1,0 +1,37 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Keeps the local networks out of the routes Tailscale accepts
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+
+# Another node may route the very network this host is on, and accepting that
+# route would cut this host off from it. A new rule goes in before an old one
+# goes out.
+protect() {
+  local wanted protected network
+  wanted=$(local_networks) || return 1
+  protected=$(protected_networks) || return 1
+  if [[ "${wanted}" == "${protected}" ]]; then
+    return 0
+  fi
+  for network in $(comm -13 <(echo "${protected}") <(echo "${wanted}")); do
+    bashio::log.info "Keeping ${network} on the local network"
+    protect_network add "${network}" || return 1
+  done
+  for network in $(comm -23 <(echo "${protected}") <(echo "${wanted}")); do
+    bashio::log.info "No longer keeping ${network} on the local network"
+    protect_network del "${network}" || return 1
+  done
+}
+
+if ! default_interface_known || ! protect; then
+  bashio::exit.nok 'Without the local network, accept_routes could cut this host off from it'
+fi
+if bashio::var.is_empty "$(protected_networks)"; then
+  bashio::log.warning 'There is no local network to keep apart from the routes of the tailnet'
+fi
+echo >&3
+watch_network protect

@@ -1,0 +1,124 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Turns the options into tailscale up, and waits for this node to be in
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+
+declare -a options routes=()
+declare error state since login_server interface expiry route
+
+# flag <option> <flag>: every flag is given each time, on or off, so that
+# turning an option off takes effect.
+flag() {
+  if bashio::config.true "${1}"; then
+    options+=("--${2}")
+  else
+    options+=("--${2}=false")
+  fi
+}
+
+options+=(--hostname "$(bashio::info.hostname)")
+flag accept_dns accept-dns
+flag accept_routes accept-routes
+
+# The stage 2 hook clears exit_node in this case, so this only stops the start
+# when it could not.
+if bashio::config.true 'advertise_exit_node' && bashio::config.has_value 'exit_node'; then
+  bashio::exit.nok 'advertise_exit_node and exit_node cannot both be set'
+fi
+flag advertise_exit_node advertise-exit-node
+if bashio::config.has_value 'exit_node'; then
+  options+=(--exit-node="$(bashio::config 'exit_node')")
+  # Home Assistant's internal networks count as the LAN here, and nothing works
+  # without them.
+  options+=(--exit-node-allow-lan-access=true)
+else
+  options+=(--exit-node= --exit-node-allow-lan-access=false)
+fi
+
+flag advertise_connector advertise-connector
+login_server=$(bashio::config 'login_server')
+options+=(--login-server="${login_server}")
+flag stateful_filtering stateful-filtering
+flag snat_subnet_routes snat-subnet-routes
+options+=(--advertise-tags="$(bashio::config 'advertise_tags | join(",")')")
+
+# As networks, since Tailscale refuses 192.168.1.5/24 for 192.168.1.0/24.
+readarray -t routes < <(bashio::config 'advertise_routes' | networks_of)
+options+=(--advertise-routes="$(IFS=,; echo "${routes[*]}")")
+
+# tailscaled connects on its own when it already has an identity, and tailscale
+# up must not run into that. The first time, there is nothing to wait for, and
+# NoState goes away or not within half a minute.
+since=${SECONDS}
+while true; do
+  state=$(tailscale status --json --peers=false --self=false 2> /dev/null | jq -r '.BackendState' || true)
+  case "${state}" in
+    Stopped | NeedsLogin | NeedsMachineAuth | Running) break ;;
+    NoState) if ((SECONDS - since >= 30)); then break; fi ;;
+  esac
+  sleep 2
+done
+
+# Without an identity this prints the address to log in at, and waits.
+if ! { error=$(tailscale up "${options[@]}" 2> >(tee /dev/fd/2) 1>&3); } 3>&1; then
+  if [[ "${error}" != *"can't change --login-server without --force-reauth"* ]]; then
+    bashio::exit.nok 'Tailscale did not start'
+  fi
+  bashio::log.warning 'login_server has changed, so this device has to log in again'
+  if ! tailscale up "${options[@]}" --force-reauth; then
+    bashio::exit.nok 'Tailscale did not start'
+  fi
+fi
+
+until tailscale status --json --peers=false --self=false \
+  | jq -e '.BackendState == "Running"' > /dev/null; do
+  sleep 2
+done
+bashio::log.info 'Tailscale is running'
+
+# https://tailscale.com/docs/reference/best-practices/performance: tailscaled
+# says which interface forwards UDP slowly. The setting lasts until the host
+# restarts.
+interface=$(
+  curl -s -f --unix-socket /var/run/tailscale/tailscaled.sock \
+    http://local-tailscaled.sock/localapi/v0/check-udp-gro-forwarding \
+    | jq -r '.Warning // empty' \
+    | sed -nE 's/^UDP GRO forwarding is suboptimally configured on (\S+),.*$/\1/p' || true
+)
+if bashio::var.has_value "${interface}"; then
+  bashio::log.info "Letting ${interface} forward UDP in larger pieces"
+  if ! ethtool -K "${interface}" rx-udp-gro-forwarding on rx-gro-list off; then
+    log_error_with_banner "Could not change ${interface}"
+  fi
+fi
+
+expiry=$(tailscale status --json --peers=false | jq -r '.Self.KeyExpiry // empty')
+if bashio::var.has_value "${expiry}"; then
+  bashio::log.warning "This device has to log in again before ${expiry:0:10} ${expiry:11:8} UTC, when its key expires."
+  bashio::log.warning "Turn off key expiry for it on the Machines page of Tailscale's admin console to keep it connected."
+fi
+
+if bashio::var.false "$(bashio::app.watchdog)"; then
+  bashio::log.warning "Watchdog is off, so Home Assistant does not restart Tailscale when it loses its connection. It is on the application's Info tab."
+fi
+
+if bashio::config.false 'userspace_networking' && bashio::config.true 'accept_routes'; then
+  readarray -t routes < <(
+    comm -12 <(local_networks) <(
+      tailscale status --json --self=false \
+        | jq -r '.Peer // {} | .[].PrimaryRoutes // [] | .[]' \
+        | sort -u
+    )
+  )
+  for route in "${routes[@]}"; do
+    bashio::log.warning "Another device of the tailnet routes ${route}, which this host is on itself. This host keeps using its own."
+  done
+fi
+
+if bashio::config.true 'userspace_networking'; then
+  bashio::log.notice 'Userspace networking is on, so this host cannot reach other devices of the tailnet. They can reach it.'
+fi

@@ -1,0 +1,22 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Takes down the S6 supervision tree when the ingress proxy fails
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/common.sh
+source /usr/lib/tailscale/common.sh
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+
+# In this order, so that no query of Home Assistant's DNS server reaches
+# tailscaled in between.
+hold_magicdns || true
+remove_magicdns || true
+if ip -4 route show table local "${MAGICDNS_IPV4}/32" | grep . > /dev/null; then
+  s6-svc -dwD /run/service/magicdns-ipv4-udp || true
+  s6-svc -dwD /run/service/magicdns-ipv4-tcp || true
+  ip -4 route del local "${MAGICDNS_IPV4}/32" dev lo || true
+fi
+remove_magicdns_replies || true
+take_down "$@"

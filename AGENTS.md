@@ -45,6 +45,7 @@ Everything is run from the repository root; the site's own scripts live in
 | Test qBittorrent's VPN | `./.github/scripts/test-qbittorrent-wireguard.sh <image>`                      | After building the image; runs in CI as `Test the WireGuard tunnel`  |
 | Test ClamAV's clamd    | `./.github/scripts/test-clamav.sh <image>`                                     | After building the image; runs in CI as `Test clamd`                 |
 | Test Frigate Backup    | `./.github/scripts/test-frigate-backup.sh <image>`                             | After building the image; runs in CI as `Test the backup`            |
+| Test Tailscale         | `./.github/scripts/test-tailscale.sh <image>`                                  | After building the image; runs in CI as `Test the tailnet`           |
 
 Building and booting an application image is the other thing worth running by
 hand, and it has its own step under Adding an application.
@@ -121,6 +122,7 @@ The shared rule is the Conventions bullet above; what it looks like here:
 | `Test ClamAV`           | `push`, `pull_request`                                  | `test-clamav.yaml`           |
 | `Test Frigate Backup`   | `push`, `pull_request`                                  | `test-frigate-backup.yaml`   |
 | `Test qBittorrent`      | `push`, `pull_request`                                  | `test-qbittorrent.yaml`      |
+| `Test Tailscale`        | `push`, `pull_request`                                  | `test-tailscale.yaml`        |
 | `Upstream changelog`    | `pull_request`                                          | `upstream-changelog.yaml`    |
 
 The leading underscore on a reusable workflow is what separates entry points
@@ -642,6 +644,13 @@ changes, and its bumps arrive here without those notes. A rule in
 `.github/renovate.json` holds those minors back by name, below the 0.x rule.
 Authentik's patches still automerge while no feature release is waiting, since
 Renovate folds them into the minor while one is.
+
+Nor does a minor of Tailscale. For many people it is the only way in to their
+Home Assistant, so a release that breaks it locks them out of the place they
+would repair it from. A rule in `.github/renovate.json` holds its minors and
+majors by name, and links upstream's changelog in the pull request, which
+arrives without notes. Its patches automerge as Authentik's do, so while a minor
+waits, a patch waits inside it: do not leave one open for long.
 
 **Authentik ships one feature release at a time.** It migrates a database last
 run by its own feature release or the one before, and refuses anything older
@@ -1181,6 +1190,30 @@ never had, and whose outer profile granted all file access through a bare
 without complaint while confining nothing real. apps-example still ships that
 file, so matching its shape is how the template gets back in. Ship a real
 profile or ship none; do not copy that file.
+
+Tailscale ships a real one, a list of what it may do with no bare `file,` and no
+mounts. What it leaves out fails at run time as a plain permission error, so
+`Test Tailscale` runs the application under it and fails on any denial in the
+kernel's log. A change to that application that needs a new path, capability or
+socket needs its line there too.
+
+**Tailscale's newest release on GitHub may have no Linux build.** 1.106.7 was
+tagged and published there for macOS alone, and its Linux archives never
+existed. So `.github/renovate.json` defines a `tailscale` datasource that reads
+`TarballsVersion` from Tailscale's own package index instead, and the download
+is checked against the root keys in `tailscale/download/tailscale.sh`, as
+Tailscale's own updater checks it. Tailscale's GitHub releases carry no notes,
+only a link to its changelog, so its bumps arrive here with none.
+
+**Tailscale's firewall rules are the host's, and Home Assistant OS has only some
+of what they could ask for.** tailscaled is held to iptables with
+`TS_DEBUG_FIREWALL_MODE`, because its nftables mode writes into the tables
+Docker shares through iptables, which then refuses to list them. Every match and
+target it uses has to be a module of Home Assistant OS's kernel, and a runner's
+kernel has them all, so `Test Tailscale` compares the ones in use with a list,
+which was read from Home Assistant OS's kernel configuration. The application's
+own rules are native nftables, in tables named `tailscale_app…`, which need no
+iptables module.
 
 **n8n runs in development mode unless `NODE_ENV` says otherwise.** It counts an
 unset `NODE_ENV` as development, and in development it skips its login rate

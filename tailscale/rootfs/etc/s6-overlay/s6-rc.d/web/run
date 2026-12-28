@@ -1,0 +1,12 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Runs Tailscale's web interface
+# ==============================================================================
+# Read only, since what is set there would be lost to the options at the next
+# start. nginx puts it behind Home Assistant's login. The first two fields it
+# logs are the time, which the application's log has already.
+exec s6-notifyoncheck -d -s 500 -w 500 -n 0 \
+  tailscale web --listen 127.0.0.1:25899 --readonly \
+  > >(awk '{ sub(/^[0-9]{4}\/[0-9]{2}\/[0-9]{2} [0-9:]+ /, ""); print; fflush() }') 2>&1

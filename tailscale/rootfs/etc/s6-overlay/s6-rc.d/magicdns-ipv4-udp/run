@@ -1,0 +1,12 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Answers MagicDNS's IPv4 address over UDP in a tailnet with IPv6 alone
+# ==============================================================================
+# shellcheck source-path=SCRIPTDIR/../../../.. source=usr/lib/tailscale/firewall.sh
+source /usr/lib/tailscale/firewall.sh
+
+# Not in the user bundle: magicdns-ingress-proxy starts it when it is needed.
+exec socat -T 60 "UDP4-LISTEN:53,bind=${MAGICDNS_IPV4},reuseaddr,fork" \
+  "UDP6:[$(< /run/tailscale-ipv6)]:$(ingress_port)" 2>&1

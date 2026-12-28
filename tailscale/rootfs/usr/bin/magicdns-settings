@@ -1,0 +1,57 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Reads the tailnet's DNS settings into the two DNS proxies
+# ==============================================================================
+# magicdns-settings [test]. Writes two files: the mode, and the domains that are
+# the exception to it.
+#
+#   RESTRICTED    MagicDNS answers for the domains alone, and Home Assistant's
+#                 DNS server for everything else.
+#   UNRESTRICTED  MagicDNS answers for everything but the domains, which are
+#                 what tailscaled needs in order to connect at all.
+#
+# With test, it prints "unchanged" and stops when the settings are as they were.
+declare status suffix server mode='RESTRICTED'
+declare -a domains=()
+
+status=$(
+  tailscale dns status --json \
+    | jq -ecM '{suffix: .CurrentTailnet.MagicDNSSuffix, resolvers: has("Resolvers"), split: (.SplitDNSRoutes // {} | keys)}'
+)
+if [[ "${1-}" == 'test' && "${status}" == "$(cat /run/tailscale-dns-status 2> /dev/null)" ]]; then
+  echo 'unchanged'
+  exit 0
+fi
+suffix=$(jq -r '.suffix // empty' <<< "${status}")
+
+if bashio::config.true 'accept_dns' \
+  && { bashio::config.has_value 'exit_node' || jq -e '.resolvers' <<< "${status}" > /dev/null; }; then
+  # The tailnet has DNS servers of its own for every name, or an exit node does.
+  mode='UNRESTRICTED'
+  server=$(bashio::config 'login_server' | awk -F '[/:]' '{ print $4 }')
+  domains+=("${server}")
+  case "${server}" in
+    controlplane.tailscale.com) domains+=(login.tailscale.com) ;;
+    login.tailscale.com) domains+=(controlplane.tailscale.com) ;;
+  esac
+  if bashio::config.true 'log_upload'; then
+    domains+=(log.tailscale.com log.tailscale.io)
+  fi
+  # For the certificates of Serve, Funnel and Services.
+  domains+=(acme-v02.api.letsencrypt.org)
+else
+  if bashio::config.true 'accept_dns'; then
+    readarray -t domains < <(jq -r '.split[] | rtrimstr(".")' <<< "${status}")
+  fi
+  # The tailnet's own domain is normally among them.
+  if [[ -n "${suffix}" ]] && ! printf '%s\n' "${domains[@]}" \
+    | awk -v name="${suffix}" '$0 != "" && (name == $0 || substr(name, length(name) - length($0)) == "." $0) { found = 1 } END { exit !found }'; then
+    domains+=("${suffix}")
+  fi
+fi
+
+echo "${mode}" > /run/tailscale-dns-mode
+printf '%s\n' "${domains[@]}" > /run/tailscale-dns-domains
+echo "${status}" > /run/tailscale-dns-status

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Kanso Labs Home Assistant Application: Tailscale
+# Whether Tailscale is connected to its control server
+# ==============================================================================
+# Waiting for someone to log in is not a fault that a restart repairs, and a
+# short loss of the internet is not one either. So this fails when tailscaled
+# was stopped, when it has been offline for five minutes after having been
+# online, or when it has not come online within an hour of starting.
+#
+# A second tailscaled on this host takes the addresses off this one's interface
+# as it gives up, and this one goes on telling its control server that it is
+# online. So without an address it counts as offline, except with userspace
+# networking, which has no interface.
+set -uo pipefail
+
+readonly STARTED='/run/tailscale-health-started'
+readonly ONLINE='/run/tailscale-health-online'
+
+[[ -f "${STARTED}" ]] || touch "${STARTED}"
+
+age() { echo $(($(date +%s) - $(stat -c %Y "${1}"))); }
+
+# Whether the interface has one of this node's addresses, or there is none to have.
+reachable() {
+  local address addresses
+  if ! jq -e '.TUN' <<< "${status}" > /dev/null; then return 0; fi
+  addresses="$(ip -o addr show dev tailscale0 2> /dev/null)"
+  for address in $(jq -r '.Self.TailscaleIPs // [] | .[]' <<< "${status}"); do
+    if [[ "${addresses}" == *" ${address}/"* ]]; then return 0; fi
+  done
+  return 1
+}
+
+status="$(tailscale status --json --peers=false 2> /dev/null)"
+state="$(jq -r '.BackendState' <<< "${status}" 2> /dev/null)"
+if [[ "${state}" == 'Stopped' ]]; then
+  echo 'Tailscale is stopped'
+  exit 1
+fi
+if [[ "${state}" == 'Running' && ! -f /run/tailscale-dns-unhealthy ]] \
+  && jq -e '.Self.Online' <<< "${status}" > /dev/null && reachable; then
+  touch "${ONLINE}"
+fi
+
+if [[ -f "${ONLINE}" ]]; then
+  if (($(age "${ONLINE}") > 300)); then
+    echo 'Offline for more than 5 minutes'
+    exit 1
+  fi
+elif (($(age "${STARTED}") > 3600)); then
+  echo 'Not online within an hour'
+  exit 1
+fi
+exit 0
