@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.1](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.11.0...configarr-v1.11.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* update dependency raydak-labs/configarr to v1.45.1 ([#1436](https://github.com/kanso-labs/home-assistant-applications/issues/1436)) ([9106205](https://github.com/kanso-labs/home-assistant-applications/commit/9106205a50031e3ce8cbc9968068632aee5519c4))
+
+
+### Upstream changes
+
+* **v1.45.1:** [**client:** refuse redirects to keep API keys on-origin (BlackDark)](https://github.com/raydak-labs/configarr/issues/703) ([9106205](https://github.com/kanso-labs/home-assistant-applications/commit/9106205a50031e3ce8cbc9968068632aee5519c4))
+
+
+### Dependencies
+
+* update home assistant base images ([#1438](https://github.com/kanso-labs/home-assistant-applications/issues/1438)) ([49f16a2](https://github.com/kanso-labs/home-assistant-applications/commit/49f16a272d74c86544ca522345916aa439017577))
+
 ## [1.11.0](https://github.com/kanso-labs/home-assistant-applications/compare/configarr-v1.10.1...configarr-v1.11.0) (2026-12-28)
 
 

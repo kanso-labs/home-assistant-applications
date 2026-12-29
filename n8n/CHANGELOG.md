@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.21](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.20...n8n-v1.9.21) (2026-12-29)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.21 ([#1435](https://github.com/kanso-labs/home-assistant-applications/issues/1435)) ([03c6bef](https://github.com/kanso-labs/home-assistant-applications/commit/03c6bef15b00975d4ad10db0452bc0f053f408d0))
+
+
+### Upstream changes
+
+* **v2.50.21:** [**core:** Let pruning remove workflow versions saved over MCP](https://github.com/n8n-io/n8n/issues/48857) ([03c6bef](https://github.com/kanso-labs/home-assistant-applications/commit/03c6bef15b00975d4ad10db0452bc0f053f408d0))
+
+
+### Dependencies
+
+* update home assistant base images ([#1438](https://github.com/kanso-labs/home-assistant-applications/issues/1438)) ([49f16a2](https://github.com/kanso-labs/home-assistant-applications/commit/49f16a272d74c86544ca522345916aa439017577))
+
 ## [1.9.20](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.19...n8n-v1.9.20) (2026-12-28)
 
 
