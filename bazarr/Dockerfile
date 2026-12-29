@@ -6,7 +6,7 @@
 # Python release and an Alpine one, and docker versioning alone never crosses
 # the Alpine part, so .github/renovate.json reads the two as one version: a new
 # Python arrives as a minor update, a new Alpine as a patch.
-ARG BUILD_FROM=ghcr.io/home-assistant/base-python:3.15-alpine3.24@sha256:7257c9f4583decb5ebf0d233f2b9e3ebfbbda70feddac1a1cea2e244b290d5b5
+ARG BUILD_FROM=ghcr.io/home-assistant/base-python:3.15-alpine3.24@sha256:028776e0357d99735476e66e60c324034b456ef65c43d76fb4e249df27ff98e6
 FROM ${BUILD_FROM}
 
 # Set shell

@@ -5,7 +5,7 @@
 # what to copy, when to turn an hour into one video, and what to tell Home
 # Assistant. The script needs nothing beyond Python's standard library, and
 # ffmpeg for the hours whose video it joins itself.
-ARG BUILD_FROM=ghcr.io/home-assistant/base-python:3.15-alpine3.24@sha256:7257c9f4583decb5ebf0d233f2b9e3ebfbbda70feddac1a1cea2e244b290d5b5
+ARG BUILD_FROM=ghcr.io/home-assistant/base-python:3.15-alpine3.24@sha256:028776e0357d99735476e66e60c324034b456ef65c43d76fb4e249df27ff98e6
 FROM ${BUILD_FROM}
 
 # Set shell

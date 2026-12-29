@@ -1,5 +1,5 @@
 # https://contributors.home-assistant.io/apps/guides/dockerfile/
-ARG BUILD_FROM=ghcr.io/home-assistant/base-ubuntu:26.04@sha256:f85c4f76a6e1bb1be4a0eb86bac2c15cb64e4d2b793626b7953638598dfe2eba
+ARG BUILD_FROM=ghcr.io/home-assistant/base-ubuntu:26.04@sha256:1595013e8fcb82b551df6ddcf12323acb395628c36f62074183657dfa1bde5b5
 FROM ${BUILD_FROM}
 
 # Set shell
