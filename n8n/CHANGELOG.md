@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.22](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.21...n8n-v1.9.22) (2026-12-30)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.22 ([#1445](https://github.com/kanso-labs/home-assistant-applications/issues/1445)) ([a26fa16](https://github.com/kanso-labs/home-assistant-applications/commit/a26fa16c12cc7aee5f1412e594a7105a20d9b448))
+
+
+### Upstream changes
+
+* **v2.50.22:** [**core, editor:** Fix slow workflow lists that filter by trigger node type](https://github.com/n8n-io/n8n/issues/48914) ([a26fa16](https://github.com/kanso-labs/home-assistant-applications/commit/a26fa16c12cc7aee5f1412e594a7105a20d9b448))
+* **v2.50.22:** [**editor:** Keep expressions when typing with an IME](https://github.com/n8n-io/n8n/issues/48895) ([a26fa16](https://github.com/kanso-labs/home-assistant-applications/commit/a26fa16c12cc7aee5f1412e594a7105a20d9b448))
+* **v2.50.22:** [**Microsoft SQL Node:** Update tedious to 20.6.0](https://github.com/n8n-io/n8n/issues/48588) ([a26fa16](https://github.com/kanso-labs/home-assistant-applications/commit/a26fa16c12cc7aee5f1412e594a7105a20d9b448))
+
+
+### Dependencies
+
+* update dependency jdx/mise to v2026.12.22 ([#1444](https://github.com/kanso-labs/home-assistant-applications/issues/1444)) ([0d6e481](https://github.com/kanso-labs/home-assistant-applications/commit/0d6e481f47cf0e567512150dc4a1ce0ef6075a7a))
+
 ## [1.9.21](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.20...n8n-v1.9.21) (2026-12-29)
 
 
