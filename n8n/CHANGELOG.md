@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.23](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.22...n8n-v1.9.23) (2026-12-31)
+
+
+### Bug Fixes
+
+* update dependency n8n to v2.50.23 ([#1450](https://github.com/kanso-labs/home-assistant-applications/issues/1450)) ([6f45f36](https://github.com/kanso-labs/home-assistant-applications/commit/6f45f3652070df1b56d1dee976ad1232842dbd07))
+
+
+### Upstream changes
+
+* **v2.50.23:** [**API, core:** Handle executions whose stored data is missing](https://github.com/n8n-io/n8n/issues/49030) ([6f45f36](https://github.com/kanso-labs/home-assistant-applications/commit/6f45f3652070df1b56d1dee976ad1232842dbd07))
+* **v2.50.23:** [**core:** Limit error size in `job-finished` message in queue mode](https://github.com/n8n-io/n8n/issues/49004) ([6f45f36](https://github.com/kanso-labs/home-assistant-applications/commit/6f45f3652070df1b56d1dee976ad1232842dbd07))
+
+
+### Dependencies
+
+* Bump js-yaml from 4.3.2 to 4.3.3 in /n8n/rootfs/usr/src/n8n in the npm_and_yarn group across 1 directory ([#1448](https://github.com/kanso-labs/home-assistant-applications/issues/1448)) ([284822a](https://github.com/kanso-labs/home-assistant-applications/commit/284822ab5c01dfac383799c08974650b581b0259))
+* update dependency jdx/mise to v2026.12.23 ([#1449](https://github.com/kanso-labs/home-assistant-applications/issues/1449)) ([45b7e6c](https://github.com/kanso-labs/home-assistant-applications/commit/45b7e6c3823771ae198e8bfcda30dc2d0fc21ac5))
+
 ## [1.9.22](https://github.com/kanso-labs/home-assistant-applications/compare/n8n-v1.9.21...n8n-v1.9.22) (2026-12-30)
 
 
