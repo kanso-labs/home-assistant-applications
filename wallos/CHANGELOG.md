@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v2.1.1...wallos-v2.2.0) (2027-01-01)
+
+
+### Features
+
+* update bellamy/wallos docker tag to v6.3.0 ([#1453](https://github.com/kanso-labs/home-assistant-applications/issues/1453)) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* update bellamy/wallos docker tag to v6.4.0 ([#1457](https://github.com/kanso-labs/home-assistant-applications/issues/1457)) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+
+
+### Upstream changes
+
+* **v6.3.0:** [**ai:** treat one-time purchases as lifetime in on-demand recommendations](https://github.com/ellite/Wallos/commit/164073cd6b496d6b50aa5cee0679e7021aad2342) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [**ci:** refresh the image's system packages daily instead of reusing a cached layer](https://github.com/ellite/Wallos/commit/842f82419ffaf988186594bf7d5e4f76505bdd22) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [**dashboard:** add an option to convert the prices to the main currency (550aed2), closes](https://github.com/ellite/Wallos/issues/1142) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [**i18n:** add the current password and login limit strings to the other languages](https://github.com/ellite/Wallos/commit/16c298ce47be51a05bacc9a37f87d92ddf3b8c4b) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [**notifications:** report a refused notification as failed, not sent](https://github.com/ellite/Wallos/commit/98538bbc9a2ea1322dcaf13ebb4408ee0b52738c) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [**settings:** keep the convert prices setting usable with keyless providers](https://github.com/ellite/Wallos/commit/a1c8691001e6c87b51c5071f52ccd93ce9737b15) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [apply the category total rule to folder cards](https://github.com/ellite/Wallos/commit/29d75e00c9d91bae30f5dd8b79bb0288a14dfaba) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [include the server URL in single subscription calendar exports too](https://github.com/ellite/Wallos/commit/88c2a1263ad1e9af5b61868bd41faa3c479bd8dc) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [keep a price in its own currency when there is no exchange rate to convert it](https://github.com/ellite/Wallos/commit/de634ffdce15d93245317c7326912efe802f510e) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [leave a category total off when its currencies cannot be converted](https://github.com/ellite/Wallos/commit/2b2fbd8121a40815be5cf05aeee5d68bde65fdad) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [rewrite account names that were stored escaped twice](https://github.com/ellite/Wallos/commit/2cc34d23d9fb12d709ff458a9e6eec0c6522ed1b) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [show the amount still due this calendar month on the dashboard (by davidcelekli)](https://github.com/ellite/Wallos/issues/1362) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [stop escaping stored names twice on the settings, profile, admin and dashboard pages](https://github.com/ellite/Wallos/commit/a00ab63cefe1b30fda5ac47b3f45c9d895b3ebef) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [translate the dashboard price conversion setting](https://github.com/ellite/Wallos/commit/069e3571212285b30b43cf962b95a3d1f8d4d0d4) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.0:** [use one amount due rule everywhere, counting one-time purchases and leaving out paid payments](https://github.com/ellite/Wallos/commit/8c8f8bfd99261936d713f46e0dff4b362a4cdfb7) ([2c371cd](https://github.com/kanso-labs/home-assistant-applications/commit/2c371cd702fb920ddb1927c26ba3d696a94d45b4))
+* **v6.3.1:** [**security:** stop serving the database directory, including SQLite's journal (GHSA-xm63-h555-wm8r, reported by skybleak333)](https://github.com/ellite/Wallos/commit/98ab06893695f2b08816ce48ce506aef62315ec2) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.3.1:** [**security:** store only a digest of stay-logged-in tokens and end the ones stored readable](https://github.com/ellite/Wallos/commit/16064d548b6af9a9bfa4266de3afbea059202cb4) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.3.2:** [**security:** give every uploaded picture a unique name so one account cannot overwrite another's (reported by Chester Lin)](https://github.com/ellite/Wallos/commit/2a894734bd080a943f3e830c43f3cee61638c37d) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.3.3:** [**security:** keep login failures apart for usernames that differ only in case](https://github.com/ellite/Wallos/commit/e8a04f329d718fa5d5c7a9245eebb38f42545cf7) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.3.4:** [**security:** link single sign-on to an existing account only after its password (reported by MAYASEVEN Netwalker)](https://github.com/ellite/Wallos/commit/f1ea463f53fffe6fc337e3dcf48d61400d194f44) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.3.4:** [**security:** never run scripts from the cron pages and escape what they print (GHSA-q6f3-m4gp-5q4q, reported by tuananh1704)](https://github.com/ellite/Wallos/commit/0e2bd5ea502ec82e47e6e08a353fa9d5e3a6ad01) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.4.0:** [**api:** let a Bearer header count only when the request has no key of its own](https://github.com/ellite/Wallos/commit/a3d773982c722a11df6549cdd8fcb1a2344e7b44) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.4.0:** [**api:** read and save the dashboard widget order](https://github.com/ellite/Wallos/commit/b23a7b82a4f0cb92d48a1981bfde14e124d58233) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.4.0:** [**dashboard:** compact the widget editor's button and toggles and let it fill the page](https://github.com/ellite/Wallos/commit/423d9e52513de3379b35f15d07ad09e7d0b9cdd3) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.4.0:** [**dashboard:** translate the widget editor and number its migration after the security fix](https://github.com/ellite/Wallos/commit/965da52b801d2374b48e7970afd1ec93e15bf914) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+* **v6.4.0:** [nothing is still due before a subscription's start date](https://github.com/ellite/Wallos/commit/b2858553934ccf1e3a51b6ced9528e5aaee6f2de) ([cd25b53](https://github.com/kanso-labs/home-assistant-applications/commit/cd25b531d82e52fc244ace87e0fe78ec7b8c706b))
+
 ## [2.1.1](https://github.com/kanso-labs/home-assistant-applications/compare/wallos-v2.1.0...wallos-v2.1.1) (2026-12-26)
 
 
