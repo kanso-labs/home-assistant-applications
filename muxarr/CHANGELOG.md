@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.3](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.1.2...muxarr-v1.1.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* update ghcr.io/kirovair/muxarr docker tag to v0.9.25 ([#1456](https://github.com/kanso-labs/home-assistant-applications/issues/1456)) ([d6aa419](https://github.com/kanso-labs/home-assistant-applications/commit/d6aa4190261be532c7004d7eb010f10797c424a4))
+
+
+### Upstream changes
+
+* **v0.9.25:** [Subtitle files in an older encoding than UTF-8 can now be merged into the video. If Muxarr is not sure about the encoding it leaves the file alone and the file page tells you why](https://github.com/KirovAir/muxarr/issues/120) ([d6aa419](https://github.com/kanso-labs/home-assistant-applications/commit/d6aa4190261be532c7004d7eb010f10797c424a4))
+* **v0.9.25:** A conversion that runs into an unexpected error now fails with the reason in its log, and no longer blocks the rest of the queue ([d6aa419](https://github.com/kanso-labs/home-assistant-applications/commit/d6aa4190261be532c7004d7eb010f10797c424a4))
+* **v0.9.25:** Titles and original languages are kept when Sonarr or Radarr cannot be reached during a sync ([d6aa419](https://github.com/kanso-labs/home-assistant-applications/commit/d6aa4190261be532c7004d7eb010f10797c424a4))
+
 ## [1.1.2](https://github.com/kanso-labs/home-assistant-applications/compare/muxarr-v1.1.1...muxarr-v1.1.2) (2026-12-28)
 
 
