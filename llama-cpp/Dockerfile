@@ -16,7 +16,7 @@
 #
 # Upstream makes several numbered builds a day, and an image of about one of them.
 # .github/renovate.json reads the number and says how often to take one.
-ARG BUILD_FROM=ghcr.io/ggml-org/llama.cpp:server-b13741
+ARG BUILD_FROM=ghcr.io/ggml-org/llama.cpp:server-b13897
 FROM ${BUILD_FROM}
 
 # Set shell
