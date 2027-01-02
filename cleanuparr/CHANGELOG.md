@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.6](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.5...cleanuparr-v1.4.6) (2027-01-02)
+
+
+### Dependencies
+
+* update dependency hassio-addons/bashio to v0.21.0 ([#1461](https://github.com/kanso-labs/home-assistant-applications/issues/1461)) ([fd4fe41](https://github.com/kanso-labs/home-assistant-applications/commit/fd4fe4128af5079997a6c09ce98da9d8cf1bbb26))
+
 ## [1.4.5](https://github.com/kanso-labs/home-assistant-applications/compare/cleanuparr-v1.4.4...cleanuparr-v1.4.5) (2026-12-23)
 
 

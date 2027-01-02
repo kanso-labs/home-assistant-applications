@@ -63,4 +63,4 @@ slug: llama-cpp
 # takes a slow disk longer than Supervisor's 10 seconds.
 timeout: 120
 url: 'https://github.com/kanso-labs/home-assistant-applications/tree/main/llama-cpp'
-version: '0.2.0' # x-release-please-version
+version: '0.2.1' # x-release-please-version
