@@ -27,7 +27,7 @@ ARG BUILD_VERSION=dev
 # renovate: datasource=github-releases depName=just-containers/s6-overlay
 ARG S6_OVERLAY_VERSION=3.2.3.2
 # renovate: datasource=github-releases depName=hassio-addons/bashio
-ARG BASHIO_VERSION=0.20.0
+ARG BASHIO_VERSION=0.21.0
 
 # nginx is Ubuntu's own, unpinned: only Supervisor reaches it, see nginx.conf.
 RUN \
