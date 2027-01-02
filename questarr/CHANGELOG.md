@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.1.4...questarr-v1.2.0) (2027-01-02)
+
+
+### Features
+
+* update ghcr.io/doezer/questarr docker tag to v1.8.0 ([#1463](https://github.com/kanso-labs/home-assistant-applications/issues/1463)) ([6b269ec](https://github.com/kanso-labs/home-assistant-applications/commit/6b269ec25facc088cb58312cc562eb62970a9c54))
+
 ## [1.1.4](https://github.com/kanso-labs/home-assistant-applications/compare/questarr-v1.1.3...questarr-v1.1.4) (2027-01-02)
 
 
