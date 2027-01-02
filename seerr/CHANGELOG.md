@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.9](https://github.com/kanso-labs/home-assistant-applications/compare/seerr-v1.3.8...seerr-v1.3.9) (2027-01-02)
+
+
+### Dependencies
+
+* update dependency hassio-addons/bashio to v0.21.0 ([#1461](https://github.com/kanso-labs/home-assistant-applications/issues/1461)) ([fd4fe41](https://github.com/kanso-labs/home-assistant-applications/commit/fd4fe4128af5079997a6c09ce98da9d8cf1bbb26))
+
 ## [1.3.8](https://github.com/kanso-labs/home-assistant-applications/compare/seerr-v1.3.7...seerr-v1.3.8) (2026-12-06)
 
 
